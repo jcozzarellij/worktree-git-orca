@@ -113,7 +113,10 @@ export type SetCheckedResult = Result<{ checked: string[] }>
 export type CommitInput = { workspaceId?: string; message: string; amend?: boolean; push?: boolean }
 
 /** A commit made from the commit selection, with the branch after it (and after the push). */
-export type CommitResult = Result<{ hash: string; files: string[]; branch: BranchStatus }>
+export type CommitResult =
+  | Result<{ hash: string; files: string[]; branch: BranchStatus }>
+  /** Commit and Push: the commit was made but the push failed (retry with `push`). */
+  | (Failure & { pushFailed: { hash: string; files: string[]; branch: BranchStatus } })
 
 /** lastCommitMessage: the full message of HEAD, null before the first commit (Amend prefills it). */
 export type LastCommitMessageResult = Result<{ message: string | null }>

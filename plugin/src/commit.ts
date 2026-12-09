@@ -60,11 +60,16 @@ export async function commitHandler(input: Partial<CommitInput>, ctx: HandlerCon
     try {
       branch = await pushBranch(top, ctx.signal)
     } catch (err) {
-      // The commit stays; say so, so nobody commits the same thing twice.
-      if (err instanceof GitError) {
-        throw new GitError(`Commit ${hash} creado, pero el push falló: ${err.message}`, err.command, err.stderr, err.exitCode)
+      // The commit stays; say so, so nobody commits the same thing twice:
+      // the panel clears the message and offers a push-only retry.
+      if (!(err instanceof GitError)) throw err
+      return {
+        ok: false,
+        error: `Commit ${hash} creado, pero el push falló: ${err.message}`,
+        command: err.command,
+        detail: err.stderr,
+        pushFailed: { hash, files: paths.sort(), branch }
       }
-      throw err
     }
   }
   return { ok: true, hash, files: paths.sort(), branch }
