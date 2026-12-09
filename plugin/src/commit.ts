@@ -2,13 +2,16 @@
 // is in git's index. Checked unversioned files are added first, then
 // `git commit --only` takes the checked paths from the working tree and leaves
 // every other index entry as it was.
-// Amend and push (ticket #9) will extend CommitInput with options.
+// `amend` rewrites the last commit (`--amend --only`); `push` pushes right
+// after a successful commit.
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { git } from './git.ts'
+import { GitError, git } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
+import { pushBranch } from './remote.ts'
 import type { CommitInput, CommitResult } from './shared/protocol.ts'
 import { updateReconciled } from './selection.ts'
+import { branchOf } from './status.ts'
 
 /**
  * Runs `git <args> --pathspec-from-file=<file> --pathspec-file-nul` with
@@ -26,6 +29,7 @@ async function gitWithPaths(cwd: string, gitDir: string, args: string[], paths: 
 
 export async function commitHandler(input: Partial<CommitInput>, ctx: HandlerContext): Promise<CommitResult> {
   const message = typeof input.message === 'string' ? input.message.trim() : ''
+  const amend = input.amend === true
   const { path } = await ctx.workspace()
   // Status paths are relative to the repository root: run everything from there.
   const top = (await git(path, ['rev-parse', '--show-toplevel'], ctx.signal)).trim()
@@ -34,17 +38,43 @@ export async function commitHandler(input: Partial<CommitInput>, ctx: HandlerCon
   const checked = new Set(state.checked)
   const files = status.files.filter((f) => checked.has(f.path))
 
-  if (!files.length) return { ok: false, error: 'No hay archivos marcados para commit.' }
-  if (!message) return { ok: false, error: 'Escribe un mensaje de commit.' }
+  if (amend) {
+    // Amend needs something to change: files, a new message, or both.
+    if (!files.length && !message) {
+      return { ok: false, error: 'Para Amend marca archivos o escribe un mensaje nuevo.' }
+    }
+  } else {
+    if (!files.length) return { ok: false, error: 'No hay archivos marcados para commit.' }
+    if (!message) return { ok: false, error: 'Escribe un mensaje de commit.' }
+  }
 
   const paths = files.map((f) => f.path)
   const unversioned = files.filter((f) => f.status === '?').map((f) => f.path)
   if (unversioned.length) await gitWithPaths(top, gitDir, ['add'], unversioned, ctx.signal)
-  // A rename is committed whole: the old path's deletion goes with it.
-  const pathspec = [...paths, ...files.flatMap((f) => (f.origPath !== undefined ? [f.origPath] : []))]
-  await gitWithPaths(top, gitDir, ['commit', '--only', '-m', message], pathspec, ctx.signal)
+  // An empty Amend message keeps the previous one.
+  const args = ['commit', '--only', ...(amend ? ['--amend'] : []), ...(message ? ['-m', message] : ['--no-edit'])]
+  if (files.length) {
+    // A rename is committed whole: the old path's deletion goes with it.
+    const pathspec = [...paths, ...files.flatMap((f) => (f.origPath !== undefined ? [f.origPath] : []))]
+    await gitWithPaths(top, gitDir, args, pathspec, ctx.signal)
+  } else {
+    // `--amend --only` without paths rewrites only the message, not the index.
+    await git(top, args, ctx.signal)
+  }
   const hash = (await git(top, ['rev-parse', '--short', 'HEAD'], ctx.signal)).trim()
   // Committed files no longer have changes: drop them from the selection now.
-  await updateReconciled(top, undefined, ctx.signal)
-  return { ok: true, hash, files: paths.sort() }
+  const after = await updateReconciled(top, undefined, ctx.signal)
+  let branch = branchOf(after.status)
+  if (input.push === true) {
+    try {
+      branch = await pushBranch(top, ctx.signal)
+    } catch (err) {
+      // The commit stays; say so, so nobody commits the same thing twice.
+      if (err instanceof GitError) {
+        throw new GitError(`Commit ${hash} creado, pero el push falló: ${err.message}`, err.command, err.stderr, err.exitCode)
+      }
+      throw err
+    }
+  }
+  return { ok: true, hash, files: paths.sort(), branch }
 }
