@@ -98,6 +98,23 @@ test('a failing commit hook is reported as a notice and keeps the selection', as
   assert.deepEqual((await call(repo.dir, 'status')).checked, ['a.txt'])
 })
 
+test('a failed commit puts checked unversioned files back in Unversioned Files (ADR-0001)', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  repo.write('a.txt', 'a2\n')
+  repo.write('nuevo ñ.txt', 'n\n')
+  repo.write('.git/hooks/pre-commit', '#!/bin/sh\necho "hook dice no" >&2\nexit 1\n')
+  await call(repo.dir, 'setChecked', { paths: ['nuevo ñ.txt'], checked: true })
+
+  const res = await call(repo.dir, 'commit', { message: 'feat: x' })
+
+  assert.equal(res.ok, false)
+  assert.match(res.error, /hook dice no/)
+  assert.deepEqual(staged(repo), [])
+  const status = await call(repo.dir, 'status')
+  assert.deepEqual(status.files.map((f: any) => [f.path, f.status]), [['a.txt', 'M'], ['nuevo ñ.txt', '?']])
+  assert.deepEqual(status.checked, ['a.txt', 'nuevo ñ.txt'])
+})
+
 test('commit adds checked unversioned files and leaves unchecked ones untracked', async () => {
   const repo = makeRepo()
   repo.write('carpeta nueva/señal ñandú.txt', 'n\n')
