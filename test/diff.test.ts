@@ -37,7 +37,7 @@ test('diff of a modified file against HEAD, staged and unstaged changes together
   assert.equal(res.deletions, 1)
 })
 
-test('diff of an untracked file with spaces and accents in its path shows every line as added', async () => {
+test('diff of an unversioned file with spaces and accents in its path shows every line as added', async () => {
   const repo = makeRepo()
   repo.write('notas de diseño/año 1.txt', 'hola\nadiós\n')
 
@@ -151,7 +151,7 @@ test('with a configured difftool, diff reports it and openDifftool opens it on t
   assert.equal(await difftoolOutput(repo), 'nuevo\n')
 })
 
-test('openDifftool also opens an untracked file (against nothing)', async () => {
+test('openDifftool also opens an unversioned file (against nothing)', async () => {
   const repo = makeRepo()
   repo.write('sin versionar.txt', 'hola\n')
   configureFakeDifftool(repo)
