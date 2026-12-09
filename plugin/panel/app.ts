@@ -3,7 +3,8 @@
 // (pure, tested); this file only renders it and handles input. Rendering builds
 // DOM nodes (no innerHTML with paths). console.warn lines reach
 // `orca plugin logs` (console.log does not).
-import type { ProbeResult, StatusResult, StatusSnapshot } from '../src/shared/protocol.ts'
+import type { CommitInput, CommitResult, ProbeResult, SetCheckedResult, StatusResult, StatusSnapshot } from '../src/shared/protocol.ts'
+import { checkState, checkedCount, setChecked, toggledValue } from '../src/shared/selection.ts'
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
 import { reportPresence } from './presence.ts'
 
@@ -22,7 +23,11 @@ const els = {
   notice: $<HTMLDivElement>('notice'),
   list: $<HTMLDivElement>('list'),
   menu: $<HTMLDivElement>('menu'),
-  toast: $<HTMLDivElement>('toast')
+  toast: $<HTMLDivElement>('toast'),
+  commitZone: $<HTMLDivElement>('commit-zone'),
+  counter: $<HTMLSpanElement>('counter'),
+  msg: $<HTMLTextAreaElement>('msg'),
+  commit: $<HTMLButtonElement>('btn-commit')
 }
 
 type View = { groupByDir: boolean; collapsed: Set<string> }
@@ -50,7 +55,10 @@ const state = {
   rows: [] as Row[],
   view: loadView(),
   selected: null as string | null,
-  inFlight: false
+  inFlight: false,
+  /** Bumped on every local checkbox change: a status read before it must not undo it. */
+  selectionVersion: 0,
+  committing: false
 }
 
 // ── Icons (static markup only) ──
@@ -100,7 +108,18 @@ function iconSpan(cls: string, markup: string): HTMLElement {
 
 const STATUS_CLASS = { A: 'f-A', M: 'f-M', D: 'f-D', R: 'f-R', '?': 'f-U' } as const
 
-function rowEl(r: Row): HTMLElement {
+/** Files a row's checkbox stands for. */
+const rowPaths = (r: Row): string[] => (r.kind === 'file' ? [r.file.path] : r.paths)
+
+function checkboxEl(r: Row, checked: ReadonlySet<string>): HTMLElement {
+  const s = checkState(rowPaths(r), checked)
+  const cb = el('span', `cb ${s}`)
+  cb.setAttribute('role', 'checkbox')
+  cb.setAttribute('aria-checked', s === 'mixed' ? 'mixed' : String(s === 'on'))
+  return cb
+}
+
+function rowEl(r: Row, checked: ReadonlySet<string>): HTMLElement {
   const row = el('div', 'row' + (state.selected === r.key ? ' sel' : ''))
   row.dataset.key = r.key
   row.style.setProperty('--d', String(r.depth))
@@ -108,6 +127,7 @@ function rowEl(r: Row): HTMLElement {
     row.classList.add('g')
     if (!r.count) row.classList.add('empty')
     row.append(iconSpan('chev' + (r.count ? '' : ' none') + (r.open ? ' open' : ''), ICON.chev))
+    if (r.count) row.append(checkboxEl(r, checked))
     row.append(el('span', 'name' + (r.unversioned ? ' f-U' : ''), r.name))
     if (r.active) row.append(el('span', 'act', 'activa'))
     if (r.count) row.append(el('span', 'count', `${r.count} archivo${r.count === 1 ? '' : 's'}`))
@@ -118,6 +138,7 @@ function rowEl(r: Row): HTMLElement {
     row.classList.add('dir')
     row.title = r.dirPath
     row.append(iconSpan('chev' + (r.open ? ' open' : ''), ICON.chev))
+    row.append(checkboxEl(r, checked))
     row.append(iconSpan('ico', ICON.folder))
     row.append(el('span', 'name', r.name))
     row.append(el('span', 'count', String(r.count)))
@@ -128,6 +149,7 @@ function rowEl(r: Row): HTMLElement {
   row.classList.add('file')
   row.title = f.origPath ? `${f.origPath} → ${f.path}` : f.path
   row.append(el('span', 'chev none'))
+  row.append(checkboxEl(r, checked))
   const ico = el('span', 'ico'); ico.append(fileIcon(f.path)); row.append(ico)
   row.append(el('span', `name ${cls}`, r.name))
   row.append(el('span', 'hint', r.hint))
@@ -145,11 +167,20 @@ function render(): void {
   const snap = state.snapshot
   els.group.classList.toggle('on', state.view.groupByDir)
   els.list.replaceChildren()
+  renderCounter()
   if (!snap) return
   state.rows = buildRows(snap, state.view)
   if (state.selected && !state.rows.some((r) => r.key === state.selected)) state.selected = null
-  els.list.append(...state.rows.map(rowEl))
+  const checked = new Set(snap.checked)
+  els.list.append(...state.rows.map((r) => rowEl(r, checked)))
   if (!snap.files.length) els.list.append(el('div', 'empty-state', 'No hay cambios locales.'))
+}
+
+function renderCounter(): void {
+  const snap = state.snapshot
+  const n = snap ? checkedCount(snap.files, snap.checked) : { checked: 0, total: 0 }
+  els.counter.textContent = `${n.checked} de ${n.total} archivo${n.total === 1 ? '' : 's'} marcado${n.total === 1 ? '' : 's'} para commit`
+  els.commit.disabled = state.committing
 }
 
 function renderHeader(snap: StatusSnapshot | null): void {
@@ -173,8 +204,11 @@ function showNotice(message: string | null, command?: string): void {
 }
 
 let toastTimer: number | undefined
-function toast(text: string): void {
+function toast(text: string, kind: '' | 'ok' | 'err' = ''): void {
   els.toast.textContent = text
+  els.toast.className = 'toast' + (kind ? ` ${kind}` : '')
+  // Above the commit zone, never over the message box.
+  els.toast.style.bottom = `${els.commitZone.offsetHeight + 8}px`
   els.toast.hidden = false
   clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => (els.toast.hidden = true), 5000)
@@ -197,9 +231,16 @@ async function refresh(): Promise<void> {
   rerun = false
   els.refresh.classList.add('busy')
   try {
+    const version = state.selectionVersion
     const res = await request<StatusResult>('status', wsInput())
     if (res.ok) {
       const { ok: _ok, ...snap } = res
+      // A checkbox clicked while this status was read, or not saved yet: keep
+      // the local selection; the save refreshes again when it is done.
+      const sameWorkspace = state.snapshot?.workspace.id === snap.workspace.id
+      if ((version !== state.selectionVersion || pendingWrites > 0) && state.snapshot && sameWorkspace) {
+        snap.checked = state.snapshot.checked
+      }
       state.snapshot = snap
       showNotice(null)
     } else {
@@ -220,6 +261,77 @@ async function refresh(): Promise<void> {
   }
 }
 
+// ── Commit selection and commit ──
+
+/** Writes run one after another, in click order; a status read meanwhile keeps the local selection. */
+let pendingWrites = 0
+let writeQueue: Promise<unknown> = Promise.resolve()
+function enqueueWrite<T>(run: () => Promise<T>): Promise<T> {
+  pendingWrites++
+  const next = writeQueue.then(run).finally(() => {
+    pendingWrites--
+  })
+  writeQueue = next.catch(() => undefined)
+  return next
+}
+
+function failureText(err: any): string {
+  return `El worker no respondió (${err?.code ?? 'error'}): ${err?.message ?? err}`
+}
+
+/** Clicking a row's checkbox: checks everything under it unless all of it is checked. */
+function toggleCheck(r: Row): void {
+  const snap = state.snapshot
+  if (!snap) return
+  const paths = rowPaths(r)
+  if (!paths.length) return
+  const value = toggledValue(checkState(paths, new Set(snap.checked)))
+  snap.checked = setChecked(snap, paths, value).checked
+  state.selectionVersion++
+  render()
+  const input = { ...wsInput(), paths, checked: value }
+  void enqueueWrite(() => request<SetCheckedResult>('setChecked', input))
+    .then((res) => {
+      if (!res.ok) toast(res.error, 'err')
+    })
+    .catch((err) => toast(failureText(err), 'err'))
+    .finally(() => {
+      if (!pendingWrites) void refresh()
+    })
+}
+
+async function commit(): Promise<void> {
+  if (state.committing) return
+  state.committing = true
+  renderCounter()
+  // Options (amend, push) join this input in ticket #9.
+  const input: CommitInput = { ...wsInput(), message: els.msg.value }
+  try {
+    const res = await enqueueWrite(() => request<CommitResult>('commit', input))
+    if (res.ok) {
+      els.msg.value = ''
+      toast(`Commit ${res.hash} creado con ${res.files.length} archivo${res.files.length === 1 ? '' : 's'}.`, 'ok')
+    } else {
+      toast(res.command ? `${res.error}\n${res.command}` : res.error, 'err')
+      if (!input.message.trim()) els.msg.focus()
+    }
+  } catch (err) {
+    toast(failureText(err), 'err')
+  } finally {
+    state.committing = false
+    renderCounter()
+    void refresh()
+  }
+}
+
+els.commit.addEventListener('click', () => void commit())
+els.msg.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault()
+    void commit()
+  }
+})
+
 // ── Tree interaction ──
 
 function rowOf(key: string | undefined): Row | undefined {
@@ -238,13 +350,23 @@ els.list.addEventListener('click', (e) => {
   const target = e.target as HTMLElement
   const r = rowOf(target.closest<HTMLElement>('.row')?.dataset.key)
   state.selected = r?.key ?? null
-  if (r && r.kind !== 'file' && target.closest('.chev')) toggleOpen(r)
+  if (r && target.closest('.cb')) toggleCheck(r)
+  else if (r && r.kind !== 'file' && target.closest('.chev')) toggleOpen(r)
   else render()
 })
 
 els.list.addEventListener('dblclick', (e) => {
   const r = rowOf((e.target as HTMLElement).closest<HTMLElement>('.row')?.dataset.key)
-  if (r && r.kind !== 'file' && !(e.target as HTMLElement).closest('.chev')) toggleOpen(r)
+  if (r && r.kind !== 'file' && !(e.target as HTMLElement).closest('.chev, .cb')) toggleOpen(r)
+})
+
+// Space checks or unchecks the selected row, like clicking its checkbox.
+els.list.addEventListener('keydown', (e) => {
+  if (e.key !== ' ' || e.ctrlKey || e.altKey || e.metaKey) return
+  const r = rowOf(state.selected ?? undefined)
+  if (!r) return
+  e.preventDefault()
+  toggleCheck(r)
 })
 
 els.refresh.addEventListener('click', () => void refresh())
