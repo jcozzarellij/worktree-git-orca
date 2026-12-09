@@ -5,6 +5,7 @@
 // `orca plugin logs` (console.log does not).
 import type { ProbeResult, StatusResult, StatusSnapshot } from '../src/shared/protocol.ts'
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
+import { reportPresence } from './presence.ts'
 
 const POLL_MS = 3000
 const VIEW_KEY = 'changes.view.v1'
@@ -364,6 +365,7 @@ orca.on('workspace.changed', (payload: any) => {
 })
 
 selfReport()
+reportPresence()
 render()
 void refresh()
 // The page is closed while hidden (whenHidden: "close"), so this only polls while visible.
