@@ -35,13 +35,22 @@ export async function commitHandler(input: Partial<CommitInput>, ctx: HandlerCon
   if (unversioned.length) await gitWithPaths(top, gitDir, ['add'], unversioned, ctx.signal)
   // An empty Amend message keeps the previous one.
   const args = ['commit', '--only', ...(amend ? ['--amend'] : []), ...(message ? ['-m', message] : ['--no-edit'])]
-  if (files.length) {
-    // A rename is committed whole: the old path's deletion goes with it.
-    const pathspec = [...paths, ...files.flatMap((f) => (f.origPath !== undefined ? [f.origPath] : []))]
-    await gitWithPaths(top, gitDir, args, pathspec, ctx.signal)
-  } else {
-    // `--amend --only` without paths rewrites only the message, not the index.
-    await git(top, args, ctx.signal)
+  try {
+    if (files.length) {
+      // A rename is committed whole: the old path's deletion goes with it.
+      const pathspec = [...paths, ...files.flatMap((f) => (f.origPath !== undefined ? [f.origPath] : []))]
+      await gitWithPaths(top, gitDir, args, pathspec, ctx.signal)
+    } else {
+      // `--amend --only` without paths rewrites only the message, not the index.
+      await git(top, args, ctx.signal)
+    }
+  } catch (err) {
+    // The index must end as it was (ADR-0001): what was added for this commit
+    // goes back to Unversioned Files. The commit's own error is what matters.
+    if (unversioned.length) {
+      await gitWithPaths(top, gitDir, ['rm', '--cached', '-q', '--ignore-unmatch'], unversioned).catch(() => undefined)
+    }
+    throw err
   }
   const hash = (await git(top, ['rev-parse', '--short', 'HEAD'], ctx.signal)).trim()
   // Committed files no longer have changes: drop them from the selection now.
