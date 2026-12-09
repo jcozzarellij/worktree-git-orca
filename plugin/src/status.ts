@@ -10,7 +10,7 @@ import type { FileEntry, StatusResult } from './shared/protocol.ts'
 export const STATUS_ARGS = ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all']
 
 /** Tree object of an empty repository: what "HEAD" means before the first commit. */
-const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
 /** Reads and parses `git status` for the repository containing `cwd`. */
 export async function readStatus(cwd: string, signal?: AbortSignal): Promise<PorcelainStatus> {

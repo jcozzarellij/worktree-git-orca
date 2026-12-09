@@ -1,6 +1,6 @@
 // Runs git (and other CLIs) as child processes. Every git call goes through
 // runGit so quoting, prompts and errors behave the same in tests and in Orca.
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 
 export type ProcessResult = { code: number; stdout: string; stderr: string }
 
@@ -59,6 +59,32 @@ export function runGit(cwd: string, args: string[], signal?: AbortSignal): Promi
     cwd,
     signal,
     env: { GIT_TERMINAL_PROMPT: '0' }
+  })
+}
+
+/**
+ * Starts git for a command that may keep running (an external GUI tool) and
+ * does not wait for it: resolves with its result if it ends within `graceMs`
+ * (so quick failures are still reported), otherwise with null and lets it run.
+ */
+export function startGit(cwd: string, args: string[], graceMs = 1500): Promise<ProcessResult | null> {
+  return new Promise((resolve) => {
+    const child = spawn('git', [...GIT_PREFIX, ...args], {
+      cwd,
+      detached: true,
+      windowsHide: true,
+      stdio: ['ignore', 'ignore', 'pipe'],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+    })
+    let stderr = ''
+    child.stderr!.setEncoding('utf8').on('data', (d: string) => { stderr = (stderr + d).slice(-8192) })
+    const timer = setTimeout(() => {
+      child.stderr!.destroy()
+      child.unref()
+      resolve(null)
+    }, graceMs)
+    child.on('error', (err) => { clearTimeout(timer); resolve({ code: -1, stdout: '', stderr: err.message }) })
+    child.on('close', (code) => { clearTimeout(timer); resolve({ code: code ?? -1, stdout: '', stderr }) })
   })
 }
 

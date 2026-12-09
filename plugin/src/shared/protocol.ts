@@ -1,6 +1,7 @@
 // Shapes exchanged between the panel and the worker through plugin.request.
 // Pure types only: imported by both sides, so no node:* and no DOM here.
 import type { Changelist } from './changelists.ts'
+import type { ParsedDiff } from './diff.ts'
 
 export type { Changelist }
 
@@ -114,3 +115,20 @@ export type CommitInput = { workspaceId?: string; message: string }
 
 /** A commit made from the commit selection. */
 export type CommitResult = Result<{ hash: string; files: string[] }>
+
+// ── Diff view (ticket #8) ──
+
+export type { DiffLine, DiffLineKind } from './diff.ts'
+/** diff / openDifftool input: a changed file, repo-relative as in FileChange.path. */
+export type DiffInput = WorkspaceInput & { path: string }
+
+/** One file's diff against HEAD, already split into lines. */
+export type DiffResult = Result<ParsedDiff & {
+  path: string
+  origPath?: string
+  status: FileStatus
+  /** A git difftool is configured: the view offers to open it. */
+  hasDifftool: boolean
+}>
+
+export type OpenDifftoolResult = Result<{}>
