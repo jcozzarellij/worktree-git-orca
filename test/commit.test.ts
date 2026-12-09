@@ -227,6 +227,10 @@ test('commit and push with a rejected push keeps the commit and reports the reje
   assert.equal(res.ok, false)
   assert.match(res.error, /commit .*creado/i)
   assert.match(res.error, /rechaz/i)
+  // The panel needs to know the commit exists: it clears the message and offers a push-only retry.
+  assert.match(res.pushFailed.hash, /^[0-9a-f]{7,}$/)
+  assert.deepEqual(res.pushFailed.files, ['a.txt'])
+  assert.equal(res.pushFailed.branch.ahead, 1)
   assert.equal(lastMessage(repo), 'feat: local')
   assert.deepEqual((await call(repo.dir, 'status')).files, [])
   assert.equal(cloneRemote(remote).git('log', '-1', '--format=%s').trim(), 'feat: remote')
