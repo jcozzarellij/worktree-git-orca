@@ -32,6 +32,13 @@ function fakeOrca(list = pluginList([{ pluginKey: 'local.changes-panel' }]), ans
   return { run, calls, opens: () => calls.filter((c) => c[1] === 'plugin' && c[2] === 'open') }
 }
 
+/** `promise`, or a rejection if it takes over `ms`. */
+function within<T>(promise: Promise<T>, ms = 1000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`still pending after ${ms} ms`)), ms) })
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer))
+}
+
 async function mount(run: Runner, holdMs = 50) {
   const host = mockHost({ results: { 'commands.run': { ran: true } } })
   const worker = await mountWorker({ default: (orca: any) => registerPanelToggle(orca, { run, holdMs }) }, { host })
@@ -65,6 +72,26 @@ test('the toggle command hides the right sidebar while the Changes panel is show
     await worker.command(COMMAND)
     assert.equal(orcaCli.opens().length, 1)
     assert.equal(host.callsOf('commands.run').length, 1)
+    assert.deepEqual(worker.refusals, [])
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('a panel that reports itself hidden no longer counts as shown, so the command shows it', async () => {
+  // E.g. Orca's own Source Control tab took the sidebar while the page lives on.
+  const orcaCli = fakeOrca()
+  const { host, worker } = await mount(orcaCli.run, 60_000)
+  try {
+    const presence = worker.request('panel.presence', {}, { panel: 'changes' })
+    assert.deepEqual(await within(worker.request('panel.presence', { visible: false }, { panel: 'changes' })), { ok: true })
+    // The held request ends right away instead of after the hold.
+    assert.deepEqual(await within(presence), { ok: true })
+
+    await worker.command(COMMAND)
+
+    assert.deepEqual(host.callsOf('commands.run'), [])
+    assert.equal(orcaCli.opens().length, 1)
     assert.deepEqual(worker.refusals, [])
   } finally {
     await worker.deactivate()

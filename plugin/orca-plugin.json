@@ -11,7 +11,7 @@
   "main": "src/worker.ts",
   "contributes": {
     "panels": [
-      { "id": "changes", "title": "Changes", "icon": "branch", "entry": "panel/index.html", "ui": "html" }
+      { "id": "changes", "title": "Changes", "icon": "branch", "entry": "panel/index.html", "ui": "html", "whenHidden": "close" }
     ],
     "commands": [
       { "id": "changes-panel.toggle", "title": "Changes: show or hide panel", "replaces": "sidebar.sourceControl.toggle" }

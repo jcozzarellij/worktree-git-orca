@@ -9,8 +9,12 @@
 // so it is looked up once with `orca plugin list --json`.
 //
 // Whether the panel is shown: the panel keeps a `panel.presence` request open
-// while its page is alive. Orca closes the page when the panel is hidden
-// (whenHidden: "close"), which aborts the request.
+// while its page is visible. Orca closes the page when the panel is hidden
+// (whenHidden: "close"), which aborts the request. The page does not rely on
+// that alone: when it notices it is hidden (visibilitychange, pagehide) it
+// sends `panel.presence { visible: false }`, which ends every held request at
+// once. Holds are short, so a page that vanished without either signal stops
+// counting soon.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { runProcess, type ProcessResult } from './git.ts'
 
@@ -21,7 +25,7 @@ export const PRESENCE_REQUEST = 'panel.presence'
 const PLUGIN_ID = 'changes-panel'
 const PANEL_ID = 'changes'
 /** How long one presence request is held; the panel asks again right after. */
-const DEFAULT_HOLD_MS = 25_000
+const DEFAULT_HOLD_MS = 5_000
 
 type ListedPlugin = { pluginKey?: unknown; status?: unknown; panels?: Array<{ id?: unknown }> }
 
@@ -55,7 +59,8 @@ export function registerPanelToggle(
   const run: Runner = options.run ?? ((file, args, opts) => runProcess(file, args, opts))
   const holdMs = options.holdMs ?? DEFAULT_HOLD_MS
   let pluginKey: string | null = null
-  let shown = 0
+  /** Ends one held presence request each; empty while the panel is not shown. */
+  const held = new Set<() => void>()
 
   async function resolveKey(signal?: AbortSignal): Promise<string> {
     if (pluginKey) return pluginKey
@@ -66,21 +71,26 @@ export function registerPanelToggle(
     return (pluginKey = key)
   }
 
-  orca.panels.handle(PRESENCE_REQUEST, async (_input, { signal }) => {
-    shown++
-    try {
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, holdMs)
-        signal.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
-      })
-    } finally {
-      shown--
+  orca.panels.handle(PRESENCE_REQUEST, async (input, { signal }) => {
+    if ((input as { visible?: unknown } | null)?.visible === false) {
+      for (const release of [...held]) release()
+      return { ok: true }
     }
+    await new Promise<void>((resolve) => {
+      const release = () => {
+        clearTimeout(timer)
+        held.delete(release)
+        resolve()
+      }
+      const timer = setTimeout(release, holdMs)
+      held.add(release)
+      signal.addEventListener('abort', release, { once: true })
+    })
     return { ok: true }
   })
 
   orca.commands.register(TOGGLE_COMMAND, async (_args, { signal }) => {
-    if (shown > 0) {
+    if (held.size > 0) {
       await orca.host.call('commands.run', { action: 'sidebar.right.toggle' }, { signal })
       return 'Changes panel hidden'
     }
