@@ -38,7 +38,6 @@ export async function setCheckedHandler(
   }
   const paths = input.paths
   const value = input.checked
-  const { path } = await ctx.workspace()
-  const { state } = await updateReconciled(path, (s) => setChecked(s, paths, value), ctx.signal)
+  const { state } = await updateReconciled(await ctx.repoTop(), (s) => setChecked(s, paths, value), ctx.signal)
   return { ok: true, checked: state.checked }
 }

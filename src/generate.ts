@@ -140,8 +140,7 @@ export async function generateMessageHandler(input: Partial<GenerateMessageInput
   const signal = AbortSignal.any([ctx.signal, controller.signal])
   const cancelled = (): GenerateMessageResult => ({ ok: false, cancelled: true, error: 'Generación cancelada.' })
   try {
-    const { path } = await ctx.workspace()
-    const top = (await git(path, ['rev-parse', '--show-toplevel'], signal)).trim()
+    const top = await ctx.repoTop()
     const rec = await updateReconciled(top, undefined, signal)
     if (!rec.state.checked.length) {
       return { ok: false, error: 'Marca al menos un archivo para generar el mensaje de commit.' }

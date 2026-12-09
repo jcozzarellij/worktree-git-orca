@@ -16,7 +16,7 @@ export async function readBranch(cwd: string, signal?: AbortSignal): Promise<Bra
 }
 
 export async function fetchHandler(_input: unknown, ctx: HandlerContext): Promise<RemoteResult> {
-  const { path } = await ctx.workspace()
+  const path = await ctx.repoTop()
   await git(path, FETCH_ARGS, ctx.signal)
   return { ok: true, branch: await readBranch(path, ctx.signal) }
 }
@@ -41,12 +41,12 @@ export async function pushBranch(cwd: string, signal?: AbortSignal): Promise<Bra
 }
 
 export async function pushHandler(_input: unknown, ctx: HandlerContext): Promise<RemoteResult> {
-  const { path } = await ctx.workspace()
+  const path = await ctx.repoTop()
   return { ok: true, branch: await pushBranch(path, ctx.signal) }
 }
 
 export async function pullHandler(_input: unknown, ctx: HandlerContext): Promise<RemoteResult> {
-  const { path } = await ctx.workspace()
+  const path = await ctx.repoTop()
   try {
     await git(path, ['pull', '--ff-only'], ctx.signal)
   } catch (err) {

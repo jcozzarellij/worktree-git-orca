@@ -6,8 +6,7 @@
 // repository root.
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { git } from './git.ts'
-import { gitWithPaths } from './commit.ts'
+import { gitWithPaths } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
 import { updateReconciled } from './selection.ts'
 import { readStatus } from './status.ts'
@@ -18,8 +17,7 @@ const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every
 
 /** Repository root of the workspace and its changed files named in `paths`. */
 async function target(input: Partial<FileActionInput>, ctx: HandlerContext) {
-  const { path } = await ctx.workspace()
-  const top = (await git(path, ['rev-parse', '--show-toplevel'], ctx.signal)).trim()
+  const top = await ctx.repoTop()
   const wanted = new Set(isStringArray(input.paths) ? input.paths : [])
   const status = await readStatus(top, ctx.signal)
   const files = status.files.filter((f) => wanted.has(f.path))

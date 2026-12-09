@@ -4,7 +4,6 @@
 // defaults. The generation reads them through readSettings.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { git } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
 import {
   DEFAULT_TEMPLATE,
@@ -35,18 +34,10 @@ function shown(stored: GenerateSettings): CommitSettings {
   return { language, model, effort, template }
 }
 
-/** The workspace's repo root, or null when there is no usable workspace or repo. */
-async function repoTop(ctx: HandlerContext): Promise<string | null> {
-  try {
-    const { path } = await ctx.workspace()
-    return (await git(path, ['rev-parse', '--show-toplevel'], ctx.signal)).trim()
-  } catch {
-    return null
-  }
-}
 
 export async function settingsGetHandler(_input: Partial<SettingsGetInput>, ctx: HandlerContext): Promise<SettingsGetResult> {
-  const top = await repoTop(ctx)
+  // No usable workspace or repo: the view still opens, without the repo note.
+  const top = await ctx.repoTop().catch(() => null)
   return {
     ok: true,
     settings: shown(await readSettings(ctx)),

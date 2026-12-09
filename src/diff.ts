@@ -7,12 +7,6 @@ import { parseUnifiedDiff } from './shared/diff.ts'
 import type { DiffInput, DiffResult, FileChange, OpenDifftoolResult } from './shared/protocol.ts'
 import { EMPTY_TREE, readStatus } from './status.ts'
 
-/** Repository root of the request's workspace: status paths are relative to it. */
-export async function repoTop(ctx: HandlerContext): Promise<string> {
-  const { path } = await ctx.workspace()
-  return (await git(path, ['rev-parse', '--show-toplevel'], ctx.signal)).trim()
-}
-
 /** The changed file `path` names, or null when it has no local changes. */
 export async function findChange(top: string, path: string, signal?: AbortSignal): Promise<{ file: FileChange; hasHead: boolean } | null> {
   const status = await readStatus(top, signal)
@@ -45,7 +39,7 @@ export async function difftoolConfigured(top: string, signal?: AbortSignal): Pro
 /** Opens the configured git difftool on one changed file, without waiting for it to close. */
 export async function openDifftoolHandler(input: Partial<DiffInput>, ctx: HandlerContext): Promise<OpenDifftoolResult> {
   if (typeof input.path !== 'string' || !input.path) return { ok: false, error: 'Falta la ruta del archivo.' }
-  const top = await repoTop(ctx)
+  const top = await ctx.repoTop()
   const tool = await difftoolConfigured(top, ctx.signal)
   if (!tool) return { ok: false, error: 'No hay ningún difftool configurado en git (diff.tool).' }
   const change = await findChange(top, input.path, ctx.signal)
@@ -66,7 +60,7 @@ export async function openDifftoolHandler(input: Partial<DiffInput>, ctx: Handle
 
 export async function diffHandler(input: Partial<DiffInput>, ctx: HandlerContext): Promise<DiffResult> {
   if (typeof input.path !== 'string' || !input.path) return { ok: false, error: 'Falta la ruta del archivo.' }
-  const top = await repoTop(ctx)
+  const top = await ctx.repoTop()
   const change = await findChange(top, input.path, ctx.signal)
   if (!change) return { ok: false, error: `${input.path} no tiene cambios locales.` }
   const { file, hasHead } = change

@@ -2,7 +2,7 @@
 // only replaceable piece of the worker: tests swap the executor with
 // setClaudeExecutor and never start the real `claude`.
 import { execFile, spawn } from 'node:child_process'
-import type { ProcessResult } from './git.ts'
+import { childEnv, type ProcessResult } from './git.ts'
 
 export type ClaudeRun = {
   /** Arguments after `claude`, e.g. ['-p', '--model', 'haiku', ...]. */
@@ -45,6 +45,7 @@ function spawnOnce(spec: SpawnSpec, run: ClaudeRun): Promise<ProcessResult & { n
     try {
       child = spawn(spec.file, spec.args, {
         cwd: run.cwd,
+        env: childEnv(),
         windowsHide: true,
         windowsVerbatimArguments: spec.verbatim,
         stdio: ['pipe', 'pipe', 'pipe']
