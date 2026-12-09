@@ -82,7 +82,7 @@ function spawnOnce(spec: SpawnSpec, run: ClaudeRun): Promise<ProcessResult & { n
 /**
  * Executor that runs `command` (default `claude`). On Windows an npm install
  * only ships `claude.cmd`, which needs cmd.exe: used when the direct spawn
- * finds no .exe or refuses a .cmd (same fallback as the probe).
+ * finds no .exe or refuses a .cmd.
  */
 export function processExecutor(command = 'claude', prefixArgs: string[] = []): ClaudeExecutor {
   return async (run) => {

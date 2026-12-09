@@ -14,7 +14,6 @@
       { "id": "changes", "title": "Changes", "icon": "branch", "entry": "panel/index.html", "ui": "html" }
     ],
     "commands": [
-      { "id": "changes-panel.probe", "title": "Changes: probe git and claude" },
       { "id": "changes-panel.toggle", "title": "Changes: show or hide panel", "replaces": "sidebar.sourceControl.toggle" }
     ]
   },

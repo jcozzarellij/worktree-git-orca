@@ -69,10 +69,6 @@ export type StatusSnapshot = {
 
 export type StatusResult = Result<StatusSnapshot>
 
-export type ProbeOutput = { ok: boolean; output: string }
-
-export type ProbeResult = Result<{ git: ProbeOutput; claude: ProbeOutput; node: string; cwd: string }>
-
 // ── Changelist management (ticket #5) ──
 
 /** Every request may name its workspace; otherwise the focused one is used. */
