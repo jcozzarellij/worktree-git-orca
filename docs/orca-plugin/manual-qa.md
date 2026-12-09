@@ -31,6 +31,9 @@ Run in Orca on a throwaway repo (commits and pushes are real). Items marked ⏳ 
 - [ ] Expanding and collapsing animate (chevron turns, rows fade); hover fades on rows and toolbar buttons.
 - [ ] Right-click on a row at the far right edge: the menu and its Copy Path / Move submenus stay fully inside the panel; Rollback and Delete in red; every item has an icon.
 - [ ] Tooltips on toolbar, ✨, ⚙ and the Commit arrow look like Orca's pill, and none shows over an open menu.
+- [ ] Toasts: icon per kind, × on hover, at most 3 stacked; the pointer over them pauses the countdown; "Generando…" turns into its result in place.
+- [ ] Fetch and Pull flash ↑/↓ instead of a toast (a branch without upstream gets an info toast); changelist create, edit, move, set active and delete show no success toast.
+- [ ] Dialogs (Rollback, Delete, changelists): Orca's card, warning icon on destructive ones, × and Cancel close, spinner on OK while it works.
 - [ ] Commit arrow: Commit and Push… and Amend; Amend prefills the message and relabels the button "Amend Commit", and turning it off restores the box.
 
 ## Remote (#9)

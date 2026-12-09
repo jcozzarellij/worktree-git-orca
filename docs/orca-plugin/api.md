@@ -156,6 +156,7 @@ Some of Orca's own UI has no host method; the `orca` CLI reaches it. Run it from
 ### Looking native
 - Orca's icons are lucide glyphs; html panels do not get them, so `plugin/panel/icons.ts` copies the ones the panel needs (ISC licence).
 - Orca's tooltip is a pill in the foreground colour (light on dark themes) below the control; `plugin/panel/tooltip.ts` draws it for every `title`.
+- No host method shows Orca's in-app toasts or dialogs: `plugin/panel/toaster.ts` and `plugin/panel/dialog.ts` imitate them. `notifications.show({ title, body })` (panel or worker) is an OS notification, not an Orca toast.
 
 ## 4. Theme tokens and light/dark
 
