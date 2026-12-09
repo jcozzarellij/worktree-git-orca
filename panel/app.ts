@@ -3,7 +3,9 @@
 // (pure, tested); this file only renders it and handles input. Rendering builds
 // DOM nodes (no innerHTML with paths). console.warn lines reach
 // `orca plugin logs` (console.log does not).
-import type { CommitInput, CommitResult, ProbeResult, SetCheckedResult, StatusResult, StatusSnapshot } from '../src/shared/protocol.ts'
+import type {
+  BranchStatus, CommitInput, CommitResult, ProbeResult, RemoteResult, SetCheckedResult, StatusResult, StatusSnapshot
+} from '../src/shared/protocol.ts'
 import { changesMenu, selectionOf, type ChangesAction, type MenuEntry, type Selection } from '../src/shared/context-menu.ts'
 import { checkState, checkedCount, setChecked, toggledValue } from '../src/shared/selection.ts'
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
@@ -33,7 +35,12 @@ const els = {
   commitZone: $<HTMLDivElement>('commit-zone'),
   counter: $<HTMLSpanElement>('counter'),
   msg: $<HTMLTextAreaElement>('msg'),
-  commit: $<HTMLButtonElement>('btn-commit')
+  commit: $<HTMLButtonElement>('btn-commit'),
+  commitPush: $<HTMLButtonElement>('btn-push'),
+  amendBox: $<HTMLLabelElement>('amend-box'),
+  amend: $<HTMLSpanElement>('amend'),
+  fetch: $<HTMLButtonElement>('fetch'),
+  pull: $<HTMLButtonElement>('pull')
 }
 
 type View = { groupByDir: boolean; collapsed: Set<string> }
@@ -67,7 +74,11 @@ const state = {
   inFlight: false,
   /** Bumped on every local checkbox change: a status read before it must not undo it. */
   selectionVersion: 0,
-  committing: false
+  /** 'commit' or 'push' (Commit and Push) while a commit request runs. */
+  committing: null as null | 'commit' | 'push',
+  amend: false,
+  /** Remote operation running from the toolbar (Fetch or Pull). */
+  syncing: null as null | 'fetch' | 'pull'
 }
 
 // ── Icons (static markup only) ──
@@ -192,7 +203,23 @@ function renderCounter(): void {
   const snap = state.snapshot
   const n = snap ? checkedCount(snap.files, snap.checked) : { checked: 0, total: 0 }
   els.counter.textContent = `${n.checked} de ${n.total} archivo${n.total === 1 ? '' : 's'} marcado${n.total === 1 ? '' : 's'} para commit`
-  els.commit.disabled = state.committing
+  renderCommitActions()
+}
+
+/** Amend checkbox, commit buttons and toolbar Fetch/Pull, with their progress state. */
+function renderCommitActions(): void {
+  els.amend.className = 'cb' + (state.amend ? ' on' : '')
+  els.amend.setAttribute('aria-checked', String(state.amend))
+  els.commit.textContent = state.amend ? 'Amend Commit' : 'Commit'
+  els.commitPush.textContent = state.amend ? 'Amend and Push…' : 'Commit and Push…'
+  els.commit.disabled = els.commitPush.disabled = state.committing !== null
+  els.commit.classList.toggle('busy', state.committing === 'commit')
+  els.commitPush.classList.toggle('busy', state.committing === 'push')
+  // A push from Commit and Push and a Pull/Fetch must not overlap.
+  const remoteBusy = state.syncing !== null || state.committing === 'push'
+  els.fetch.disabled = els.pull.disabled = remoteBusy
+  els.fetch.classList.toggle('busy', state.syncing === 'fetch')
+  els.pull.classList.toggle('busy', state.syncing === 'pull')
 }
 
 function renderHeader(snap: StatusSnapshot | null): void {
@@ -312,31 +339,82 @@ function toggleCheck(r: Row): void {
     })
 }
 
-async function commit(): Promise<void> {
-  if (state.committing) return
-  state.committing = true
-  renderCounter()
-  // Options (amend, push) join this input in ticket #9.
-  const input: CommitInput = { ...wsInput(), message: els.msg.value }
+/** Shows the branch a write returned right away, before the next status. */
+function applyBranch(branch: BranchStatus): void {
+  if (!state.snapshot) return
+  state.snapshot.branch = branch
+  renderHeader(state.snapshot)
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+async function commit(push = false): Promise<void> {
+  if (state.committing || (push && state.syncing)) return
+  state.committing = push ? 'push' : 'commit'
+  renderCommitActions()
+  const input: CommitInput = { ...wsInput(), message: els.msg.value, amend: state.amend, push }
   try {
     const res = await enqueueWrite(() => request<CommitResult>('commit', input))
     if (res.ok) {
       els.msg.value = ''
-      toast(`Commit ${res.hash} creado con ${res.files.length} archivo${res.files.length === 1 ? '' : 's'}.`, 'ok')
+      state.amend = false
+      applyBranch(res.branch)
+      const what = input.amend ? 'enmendado' : 'creado'
+      const files = res.files.length ? ` con ${plural(res.files.length, 'archivo')}` : ''
+      const pushed = push ? ` y subido a ${res.branch.upstream ?? 'origin'}` : ''
+      toast(`Commit ${res.hash} ${what}${files}${pushed}.`, 'ok')
     } else {
       toast(res.command ? `${res.error}\n${res.command}` : res.error, 'err')
-      if (!input.message.trim()) els.msg.focus()
+      if (!input.message.trim() && !input.amend) els.msg.focus()
     }
   } catch (err) {
     toast(failureText(err), 'err')
   } finally {
-    state.committing = false
-    renderCounter()
+    state.committing = null
+    renderCommitActions()
+    void refresh()
+  }
+}
+
+/** Fetch / Pull from the toolbar: progress on the button, ↑/↓ updated after. */
+async function sync(kind: 'fetch' | 'pull'): Promise<void> {
+  if (state.syncing || state.committing === 'push') return
+  state.syncing = kind
+  renderCommitActions()
+  try {
+    // Pull changes the working tree: queue it behind pending checkbox writes.
+    const run = () => request<RemoteResult>(kind, wsInput())
+    const res = kind === 'pull' ? await enqueueWrite(run) : await run()
+    if (res.ok) {
+      applyBranch(res.branch)
+      const { behind, upstream } = res.branch
+      if (kind === 'fetch') {
+        toast(upstream ? `Fetch: ${behind ? `${plural(behind, 'commit')} por bajar de ${upstream}` : `al día con ${upstream}`}.` : 'Fetch hecho (la rama no tiene upstream).', 'ok')
+      } else {
+        toast(upstream ? `Pull: al día con ${upstream}.` : 'Pull hecho.', 'ok')
+      }
+    } else {
+      toast(res.command ? `${res.error}\n${res.command}` : res.error, 'err')
+    }
+  } catch (err) {
+    toast(failureText(err), 'err')
+  } finally {
+    state.syncing = null
+    renderCommitActions()
     void refresh()
   }
 }
 
 els.commit.addEventListener('click', () => void commit())
+els.commitPush.addEventListener('click', () => void commit(true))
+els.amendBox.addEventListener('click', (e) => {
+  e.preventDefault()
+  if (state.committing) return
+  state.amend = !state.amend
+  renderCommitActions()
+})
+els.fetch.addEventListener('click', () => void sync('fetch'))
+els.pull.addEventListener('click', () => void sync('pull'))
 els.msg.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault()
