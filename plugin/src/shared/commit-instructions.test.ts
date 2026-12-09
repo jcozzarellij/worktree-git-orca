@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { DEFAULT_TEMPLATE, claudeArgs, resolveConfig } from './commit-instructions.ts'
+import { DEFAULT_TEMPLATE, EFFORT_LEVELS, claudeArgs, resolveConfig } from './commit-instructions.ts'
 
 test('instructions come from the repo file, else the global template, else the default', () => {
   assert.equal(resolveConfig('repo {{diff}}', { template: 'global' }).template, 'repo {{diff}}')
@@ -19,8 +19,15 @@ test('language, model and effort default to es, haiku and low and ignore invalid
   assert.deepEqual([bad.language, bad.model, bad.effort], ['es', 'haiku', 'low'])
 })
 
-test('claude runs in print mode with the chosen model and effort, no tools and no saved session', () => {
+test('claude runs in print mode with the chosen model and effort, no tools, no saved session and no project settings', () => {
   assert.deepEqual(claudeArgs({ model: 'opus', effort: 'medium' }), [
-    '-p', '--model', 'opus', '--effort', 'medium', '--tools', '', '--no-session-persistence'
+    '-p', '--model', 'opus', '--effort', 'medium', '--tools', '', '--no-session-persistence',
+    '--setting-sources', 'user', '--strict-mcp-config'
   ])
+})
+
+test('the effort levels offered are every level `claude --effort` accepts, low first', () => {
+  // From `claude --help`: --effort <level> (low, medium, high, xhigh, max).
+  assert.deepEqual([...EFFORT_LEVELS], ['low', 'medium', 'high', 'xhigh', 'max'])
+  assert.equal(resolveConfig(null, { effort: 'xhigh' }).effort, 'xhigh')
 })

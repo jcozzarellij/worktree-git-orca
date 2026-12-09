@@ -52,6 +52,9 @@ export type GenerateSettings = {
 export const DEFAULT_MODEL = 'haiku'
 export const DEFAULT_EFFORT = 'low'
 
+/** Every level `claude --effort` accepts (see `claude --help`), offered in the ⚙ view. */
+export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+
 /** Model and effort go on claude's command line: keep them to plain tokens. */
 const SAFE_TOKEN = /^[\w.\-[\]]{1,64}$/
 
@@ -96,10 +99,20 @@ export function renderTemplate(template: string, values: Partial<Record<Template
   })
 }
 
-/** claude's arguments: print mode, no tools, no saved session. */
+/**
+ * claude's arguments: print mode, no tools, no saved session, and only the
+ * user's own settings (never a project's settings or MCP servers). The worker
+ * adds `--settings <file>` turning hooks off and runs it from a neutral folder.
+ */
 export function claudeArgs(config: Pick<GenerateConfig, 'model' | 'effort'>): string[] {
-  return ['-p', '--model', config.model, '--effort', config.effort, '--tools', '', '--no-session-persistence']
+  return [
+    '-p', '--model', config.model, '--effort', config.effort, '--tools', '', '--no-session-persistence',
+    '--setting-sources', 'user', '--strict-mcp-config'
+  ]
 }
+
+/** Settings file passed to claude for the generation: no hooks run. */
+export const CLAUDE_SETTINGS = { disableAllHooks: true }
 
 /** The message as returned: trimmed, without wrapping quotes or a code fence. */
 export function cleanMessage(raw: string): string {
