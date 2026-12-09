@@ -26,6 +26,7 @@ export type ChangesAction =
   | { type: 'deleteChangelist'; id: string }
   | { type: 'moveFiles'; paths: string[]; to: string }
   | { type: 'copyPath'; paths: string[] }
+  | { type: 'showDiff'; path: string }
   | { type: 'expandAll' }
   | { type: 'collapseAll' }
   | { type: 'refresh' }
@@ -101,6 +102,7 @@ export function changesMenu(sel: Selection, input: TreeInput): Item[] {
       enabled: canMove,
       submenu: canMove ? moveTargets(sel, input) : undefined
     },
+    item('Show Diff', sel.files.length ? { type: 'showDiff', path: sel.files[0].path } : undefined, { shortcut: 'Ctrl+D' }),
     item('Copy Path', copyPaths.length ? { type: 'copyPath', paths: copyPaths } : undefined),
     'sep',
     item('New Changelist…', { type: 'newChangelist', paths: [] }),
