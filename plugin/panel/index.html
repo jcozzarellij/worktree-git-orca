@@ -54,6 +54,7 @@ svg { display: block; }
 .row:hover { background: color-mix(in srgb, var(--orca-accent, #2b2d31) 60%, transparent); }
 .row.sel { background: var(--sel-blur); }
 .list:focus .row.sel { background: var(--sel); }
+.row.drop { outline: 1px dashed var(--orca-primary); outline-offset: -1px; background: color-mix(in srgb, var(--orca-primary) 12%, transparent); }
 .chev { width: 14px; height: 14px; display: grid; place-items: center; color: var(--orca-muted-foreground, #8f8f8f); flex: none; transition: transform .12s; }
 .chev.open { transform: rotate(90deg); }
 .chev.none { visibility: hidden; }
