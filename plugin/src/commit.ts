@@ -14,7 +14,7 @@ import { updateReconciled } from './selection.ts'
  * Runs `git <args> --pathspec-from-file=<file> --pathspec-file-nul` with
  * `paths` taken literally: no command-line length limit, no glob magic.
  */
-async function gitWithPaths(cwd: string, gitDir: string, args: string[], paths: string[], signal?: AbortSignal): Promise<string> {
+export async function gitWithPaths(cwd: string, gitDir: string, args: string[], paths: string[], signal?: AbortSignal): Promise<string> {
   const file = join(gitDir, `orca-pathspec.${process.pid}.tmp`)
   writeFileSync(file, paths.join('\0') + '\0')
   try {

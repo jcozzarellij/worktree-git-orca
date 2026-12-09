@@ -114,3 +114,16 @@ export type CommitInput = { workspaceId?: string; message: string }
 
 /** A commit made from the commit selection. */
 export type CommitResult = Result<{ hash: string; files: string[] }>
+
+// ── File actions (ticket #7) ──
+
+/** rollback, deleteFiles, addToVcs: repo-relative paths of the selection. */
+export type FileActionInput = { workspaceId?: string; paths: string[] }
+
+/** The paths the action changed (those that had something to do), sorted. */
+export type FileActionResult = Result<{ paths: string[] }>
+
+/** openInEditor: repo-relative paths to open in Orca's editor. */
+export type OpenInEditorInput = { workspaceId?: string; paths: string[] }
+
+export type OpenInEditorResult = Result<{ opened: string[] }>
