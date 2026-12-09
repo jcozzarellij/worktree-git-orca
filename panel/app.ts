@@ -10,7 +10,7 @@ import { checkState, checkedCount, setChecked, toggledValue } from '../src/share
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
 import { clickSelect, emptySelection, navigate, pruneSelection, type Arrow } from '../src/shared/tree-selection.ts'
 import { canDrag, dragStart, dropTarget } from '../src/shared/drag.ts'
-import { failureText, request, type PanelBridge, type ToastKind } from './bridge.ts'
+import { failureText, request, type PanelBridge, type ToastAction, type ToastKind } from './bridge.ts'
 import { changelistActions } from './changelists.ts'
 import { commitZone } from './commit-zone.ts'
 import { isDialogOpen } from './dialog.ts'
@@ -222,14 +222,24 @@ function showNotice(message: string | null, command?: string): void {
 }
 
 let toastTimer: number | undefined
-function toast(text: string, kind: ToastKind = ''): void {
+function toast(text: string, kind: ToastKind = '', action?: ToastAction): void {
   els.toast.textContent = text
   els.toast.className = 'toast' + (kind ? ` ${kind}` : '')
+  if (action) {
+    const btn = el('button', 'btn sm act', action.label) as HTMLButtonElement
+    btn.type = 'button'
+    btn.addEventListener('click', () => {
+      els.toast.hidden = true
+      action.run()
+    })
+    els.toast.append(el('br'), btn)
+  }
   // Above the commit zone, never over the message box.
   els.toast.style.bottom = `${els.commitZone.offsetHeight + 8}px`
   els.toast.hidden = false
   clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => (els.toast.hidden = true), 5000)
+  // A toast with a button stays longer, to give time to press it.
+  toastTimer = window.setTimeout(() => (els.toast.hidden = true), action ? 20_000 : 5000)
 }
 
 // ── Data ──
@@ -259,6 +269,8 @@ async function refresh(): Promise<void> {
       const unchanged = JSON.stringify(snap) === JSON.stringify(state.snapshot)
       state.snapshot = snap
       showNotice(null)
+      // Each workspace keeps its own commit message draft.
+      commits.showWorkspace(snap.workspace.id)
       if (unchanged) return
     } else {
       // Do not leave another workspace's files on screen under the notice.

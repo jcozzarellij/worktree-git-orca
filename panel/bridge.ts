@@ -5,6 +5,9 @@ import type { JsonValue } from 'orca/host'
 
 export type ToastKind = '' | 'ok' | 'err'
 
+/** A button in a toast, e.g. "Push" to retry a push that failed. */
+export type ToastAction = { label: string; run: () => void }
+
 /** A request's input: JSON fields; optional ones may be left undefined. */
 export type RequestInput = { [key: string]: JsonValue | undefined }
 
@@ -13,7 +16,7 @@ export type PanelBridge = {
   request: <T>(name: string, input?: RequestInput, options?: { timeoutMs?: number }) => Promise<T>
   /** Workspace the panel shows, added to every request. */
   wsInput: () => { workspaceId?: string }
-  toast: (text: string, kind?: ToastKind) => void
+  toast: (text: string, kind?: ToastKind, action?: ToastAction) => void
   /** Reads the status again and redraws the tree. */
   refresh: () => Promise<void>
 }
