@@ -128,7 +128,7 @@ export function changesMenu(sel: Selection, input: TreeInput): Item[] {
       ] : undefined
     },
     item('Delete…', act('deleteFiles', onDisk), { shortcut: 'Supr' }),
-    item('Add to VCS', act('addToVcs', sel.unversioned.map((f) => f.path)), { shortcut: 'Ctrl+Alt+A' }),
+    item('Add to VCS', act('addToVcs', sel.unversioned.map((f) => f.path)), { shortcut: 'Alt+Mayús+A' }),
     'sep',
     item('New Changelist…', { type: 'newChangelist', paths: [] }),
     item('Edit Changelist…', cl ? { type: 'editChangelist', id: cl.id } : undefined, { shortcut: 'F2' }),
@@ -169,4 +169,4 @@ export function shortcutOf(e: KeyPress): string | null {
 }
 
 /** Every shortcut a menu entry shows. */
-const SHORTCUTS = new Set(['F2', 'F4', 'Supr', 'Ctrl+D', 'Ctrl+Alt+Z', 'Ctrl+Alt+A', 'Alt+Mayús+M'])
+const SHORTCUTS = new Set(['F2', 'F4', 'Supr', 'Ctrl+D', 'Ctrl+Alt+Z', 'Alt+Mayús+A', 'Alt+Mayús+M'])

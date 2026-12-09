@@ -1,6 +1,6 @@
 // Right-click menu and PyCharm shortcuts of the tree. Both come from the same
 // pure model (src/shared/context-menu.ts): the menu shows its entries, and a
-// key (F2, F4, Supr, Ctrl+D, Ctrl+Alt+Z, Ctrl+Alt+A, Alt+Mayús+M) runs what
+// key (F2, F4, Supr, Ctrl+D, Ctrl+Alt+Z, Alt+Mayús+A, Alt+Mayús+M) runs what
 // the entry showing that shortcut would run, so keys and menu never disagree.
 import { actionForShortcut, shortcutOf, type ChangesAction, type MenuEntry, type Selection } from '../src/shared/context-menu.ts'
 import { isDialogOpen } from './dialog.ts'
