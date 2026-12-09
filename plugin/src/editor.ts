@@ -40,7 +40,9 @@ export async function openInEditor(ctx: HandlerContext, paths: string[]): Promis
 }
 
 export async function openInEditorHandler(input: Partial<OpenInEditorInput>, ctx: HandlerContext): Promise<OpenInEditorResult> {
-  const paths = Array.isArray(input.paths) ? input.paths.filter((p): p is string => typeof p === 'string') : []
+  const paths = Array.isArray(input.paths)
+    ? input.paths.filter((p): p is string => typeof p === 'string')
+    : typeof input.path === 'string' ? [input.path] : []
   if (!paths.length) return { ok: false, error: 'No hay archivos que abrir.' }
   return openInEditor(ctx, paths)
 }

@@ -1,6 +1,7 @@
 // Shapes exchanged between the panel and the worker through plugin.request.
 // Pure types only: imported by both sides, so no node:* and no DOM here.
 import type { Changelist } from './changelists.ts'
+import type { ParsedDiff } from './diff.ts'
 
 export type { Changelist }
 
@@ -109,23 +110,59 @@ export type ChangelistCreateResult = ChangelistWriteResult & { id: string }
 export type SetCheckedResult = Result<{ checked: string[] }>
 
 /**
- * commit input. Only `message` for now; `amend` and `push` (ticket #9) will
- * be added as optional fields.
+ * commit input. `amend`: rewrite the last commit (an empty message keeps the
+ * previous one; no checked files only changes the message). `push`: push
+ * after committing (Commit and Push).
  */
-export type CommitInput = { workspaceId?: string; message: string }
+export type CommitInput = { workspaceId?: string; message: string; amend?: boolean; push?: boolean }
 
-/** A commit made from the commit selection. */
-export type CommitResult = Result<{ hash: string; files: string[] }>
+/** A commit made from the commit selection, with the branch after it (and after the push). */
+export type CommitResult = Result<{ hash: string; files: string[]; branch: BranchStatus }>
+
+/** fetch, pull and push: the branch with ↑/↓ after the operation. */
+export type RemoteResult = Result<{ branch: BranchStatus }>
+
+/**
+ * generateMessage input. `hint` is what the message box held; `id` names the
+ * generation so cancelGenerate can stop it.
+ */
+export type GenerateMessageInput = { workspaceId?: string; hint?: string; id?: string }
+
+/** The generated commit message, trimmed; `cancelled` when cancelGenerate stopped it. */
+export type GenerateMessageResult = Result<{ message: string }> | (Failure & { cancelled?: true })
+
+/** cancelGenerate input: one generation by id, or every running one. */
+export type CancelGenerateInput = { id?: string }
+
+export type CancelGenerateResult = Result<{ cancelled: number }>
+
+// ── Diff view (ticket #8) ──
+
+export type { DiffLine, DiffLineKind } from './diff.ts'
+
+/** diff / openDifftool input: a changed file, repo-relative as in FileChange.path. */
+export type DiffInput = WorkspaceInput & { path: string }
+
+/** One file's diff against HEAD, already split into lines. */
+export type DiffResult = Result<ParsedDiff & {
+  path: string
+  origPath?: string
+  status: FileStatus
+  /** A git difftool is configured: the view offers to open it. */
+  hasDifftool: boolean
+}>
+
+export type OpenDifftoolResult = Result<{}>
 
 // ── File actions (ticket #7) ──
 
 /** rollback, deleteFiles, addToVcs: repo-relative paths of the selection. */
-export type FileActionInput = { workspaceId?: string; paths: string[] }
+export type FileActionInput = WorkspaceInput & { paths: string[] }
 
 /** The paths the action changed (those that had something to do), sorted. */
 export type FileActionResult = Result<{ paths: string[] }>
 
-/** openInEditor: repo-relative paths to open in Orca's editor. */
-export type OpenInEditorInput = { workspaceId?: string; paths: string[] }
+/** openInEditor: repo-relative paths to open in Orca's editor (`path` for just one, as the diff view sends). */
+export type OpenInEditorInput = WorkspaceInput & { paths?: string[]; path?: string }
 
 export type OpenInEditorResult = Result<{ opened: string[] }>

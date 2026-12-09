@@ -149,3 +149,14 @@ test('menu with nothing selected only offers what needs no selection', () => {
   assert.equal(s['Copy Path'], false)
   for (const label of ['Commit Files…', 'Rollback', 'Jump to Source', 'Delete…', 'Add to VCS']) assert.equal(s[label], false, label)
 })
+
+test('Show Diff opens the first selected file, unversioned ones included', () => {
+  const onFile = find(changesMenu(selectionOf(rows, [fileKey('src/b.ts')], snap), snap), 'Show Diff')
+  assert.equal(onFile.shortcut, 'Ctrl+D')
+  assert.deepEqual(onFile.action, { type: 'showDiff', path: 'src/b.ts' })
+  const onNew = find(changesMenu(selectionOf(rows, [fileKey('nuevo.txt')], snap), snap), 'Show Diff')
+  assert.deepEqual(onNew.action, { type: 'showDiff', path: 'nuevo.txt' })
+  const onFolder = find(changesMenu(selectionOf(rows, [key((r) => r.kind === 'dir' && r.dirPath === 'src')], snap), snap), 'Show Diff')
+  assert.deepEqual(onFolder.action, { type: 'showDiff', path: 'src/a.ts' })
+  assert.equal(shape(changesMenu(selectionOf(rows, [groupKey('vacia')], snap), snap))['Show Diff'], false)
+})
