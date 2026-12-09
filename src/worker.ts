@@ -1,4 +1,5 @@
 import type { OrcaWorkerApi } from 'orca/worker'
+import { commitHandler } from './commit.ts'
 import { registerHandlers } from './handlers.ts'
 import { probeCommand, probeHandler } from './probe.ts'
 import { setCheckedHandler } from './selection.ts'
@@ -10,7 +11,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   registerHandlers(orca, {
     status: statusHandler,
     probe: probeHandler,
-    setChecked: setCheckedHandler
+    setChecked: setCheckedHandler,
+    commit: commitHandler
   })
   registerPanelToggle(orca)
   orca.commands.register('changes-panel.probe', (_args, { signal }) => probeCommand(orca, signal))
