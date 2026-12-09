@@ -3,7 +3,7 @@
 // (git errors, no workspace) become `{ ok: false, error, command }` results so
 // the panel can show them as notices; anything else is a bug and is rethrown.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { GitError } from './git.ts'
+import { GitError, repoTop } from './git.ts'
 import { WorkspaceError, resolveWorkspace } from './workspace.ts'
 import { ChangelistError } from './shared/changelist-ops.ts'
 import type { Failure, WorkspaceInfo } from './shared/protocol.ts'
@@ -13,6 +13,8 @@ export type HandlerContext = {
   signal: AbortSignal
   /** The workspace the request is about (focused one unless input.workspaceId). */
   workspace: () => Promise<WorkspaceInfo>
+  /** Root of the workspace's repository: where every git command of the request runs. */
+  repoTop: () => Promise<string>
 }
 
 export type Handler = (input: any, ctx: HandlerContext) => unknown | Promise<unknown>
@@ -30,11 +32,13 @@ export function registerHandlers(orca: OrcaWorkerApi, handlers: Record<string, H
   for (const [name, handler] of Object.entries(handlers)) {
     orca.panels.handle(name, async (input, { signal }) => {
       const data = (input ?? {}) as Record<string, unknown>
-      let cached: Promise<WorkspaceInfo> | undefined
+      let workspace: Promise<WorkspaceInfo> | undefined
+      let top: Promise<string> | undefined
       const ctx: HandlerContext = {
         orca,
         signal,
-        workspace: () => (cached ??= resolveWorkspace(orca, data.workspaceId as string | undefined, signal))
+        workspace: () => (workspace ??= resolveWorkspace(orca, data.workspaceId as string | undefined, signal)),
+        repoTop: () => (top ??= ctx.workspace().then((w) => repoTop(w.path, signal)))
       }
       try {
         return (await handler(data, ctx)) as any

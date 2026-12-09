@@ -6,7 +6,6 @@
 import { realpathSync } from 'node:fs'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { HandlerContext } from './handlers.ts'
-import { repoRoot } from './status.ts'
 import type { OpenInEditorInput, OpenInEditorResult } from './shared/protocol.ts'
 
 /** Real absolute form of a folder, so short (8.3) names and links compare equal. */
@@ -22,7 +21,7 @@ function real(dir: string): string {
 export async function openInEditor(ctx: HandlerContext, paths: string[]): Promise<OpenInEditorResult> {
   const workspace = await ctx.workspace()
   const root = real(workspace.path)
-  const top = await repoRoot(workspace.path, ctx.signal)
+  const top = await ctx.repoTop()
   const opened: string[] = []
   for (const path of paths) {
     const rel = relative(root, join(top, path))

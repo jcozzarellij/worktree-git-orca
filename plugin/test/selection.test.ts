@@ -1,5 +1,6 @@
 import { afterEach, assert, test } from 'orca/testing'
-import { cleanupTemps, makeRepo, mountOn } from './helpers.ts'
+import { join } from 'node:path'
+import { cleanupTemps, makeRepo, mountOn, mountWithWorkspaces } from './helpers.ts'
 
 afterEach(cleanupTemps)
 
@@ -58,4 +59,24 @@ test('files that stop changing leave the selection', async () => {
   repo.write('a.txt', 'a3\n')
   // Changing again later counts as a new change: it comes back checked.
   assert.deepEqual((await call(repo.dir, 'status')).checked, ['a.txt', 'b.txt'])
+})
+
+test('a folder workspace inside the repo checks and moves files by their repo-relative paths', async () => {
+  const repo = makeRepo({ 'pkg/a.ts': 'a\n', 'other/b.ts': 'b\n' })
+  repo.write('pkg/a.ts', 'a2\n')
+  repo.write('other/b.ts', 'b2\n')
+  const { worker } = await mountWithWorkspaces([{ id: 'folder:pkg', kind: 'folder', path: join(repo.dir, 'pkg') }], 'folder:pkg')
+  try {
+    const unchecked: any = await worker.request('setChecked', { paths: ['other/b.ts'], checked: false })
+    assert.deepEqual(unchecked.checked, ['pkg/a.ts'])
+    const created: any = await worker.request('changelist.create', { name: 'Otra', paths: ['other/b.ts'] })
+    assert.equal(created.ok, true)
+
+    const st: any = await worker.request('status')
+    assert.deepEqual(st.files.map((f: any) => [f.path, f.changelistId]), [['other/b.ts', created.id], ['pkg/a.ts', 'changes']])
+    assert.deepEqual(st.checked, ['pkg/a.ts'])
+    assert.deepEqual(worker.refusals, [])
+  } finally {
+    await worker.deactivate()
+  }
 })

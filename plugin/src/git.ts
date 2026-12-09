@@ -1,6 +1,8 @@
 // Runs git (and other CLIs) as child processes. Every git call goes through
 // runGit so quoting, prompts and errors behave the same in tests and in Orca.
 import { execFile, spawn } from 'node:child_process'
+import { realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 export type ProcessResult = { code: number; stdout: string; stderr: string }
 
@@ -19,11 +21,19 @@ export class GitError extends Error {
 /** Options shared by every git invocation: real paths and never prompt. */
 const GIT_PREFIX = ['-c', 'core.quotepath=false']
 
+/**
+ * Environment of every child process: the worker's own, and git never
+ * prompts (Orca sets this for the worker, `orca plugin test` does not).
+ */
+export function childEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+}
+
 /** Runs a program and resolves with its exit code and output. Never rejects. */
 export function runProcess(
   file: string,
   args: string[],
-  options: { cwd?: string; signal?: AbortSignal; env?: Record<string, string> } = {}
+  options: { cwd?: string; signal?: AbortSignal } = {}
 ): Promise<ProcessResult> {
   return new Promise((resolve) => {
     execFile(
@@ -35,7 +45,7 @@ export function runProcess(
         windowsHide: true,
         maxBuffer: 64 * 1024 * 1024,
         signal: options.signal,
-        env: { ...process.env, ...options.env }
+        env: childEnv()
       },
       (err, stdout, stderr) => {
         if (!err) return resolve({ code: 0, stdout, stderr })
@@ -55,11 +65,7 @@ export function formatGitCommand(args: string[]): string {
 
 /** Runs git in `cwd`; resolves with the raw result, never rejects. */
 export function runGit(cwd: string, args: string[], signal?: AbortSignal): Promise<ProcessResult> {
-  return runProcess('git', [...GIT_PREFIX, ...args], {
-    cwd,
-    signal,
-    env: { GIT_TERMINAL_PROMPT: '0' }
-  })
+  return runProcess('git', [...GIT_PREFIX, ...args], { cwd, signal })
 }
 
 /**
@@ -74,7 +80,7 @@ export function startGit(cwd: string, args: string[], graceMs = 1500): Promise<P
       detached: true,
       windowsHide: true,
       stdio: ['ignore', 'ignore', 'pipe'],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+      env: childEnv()
     })
     let stderr = ''
     child.stderr!.setEncoding('utf8').on('data', (d: string) => { stderr = (stderr + d).slice(-8192) })
@@ -96,4 +102,32 @@ export async function git(cwd: string, args: string[], signal?: AbortSignal): Pr
     throw new GitError(first || `git exited with code ${res.code}`, formatGitCommand(args), res.stderr, res.code)
   }
   return res.stdout
+}
+
+/**
+ * Absolute root of the repository containing `cwd`, in the OS's real form
+ * (native separators, long names). Status paths are relative to it, so every
+ * git command about a workspace runs from here.
+ */
+export async function repoTop(cwd: string, signal?: AbortSignal): Promise<string> {
+  const top = (await git(cwd, ['rev-parse', '--show-toplevel'], signal)).trim()
+  try {
+    return realpathSync.native(top)
+  } catch {
+    return top
+  }
+}
+
+/**
+ * Runs `git <args> --pathspec-from-file=<file> --pathspec-file-nul` with
+ * `paths` taken literally: no command-line length limit, no glob magic.
+ */
+export async function gitWithPaths(cwd: string, gitDir: string, args: string[], paths: string[], signal?: AbortSignal): Promise<string> {
+  const file = join(gitDir, `orca-pathspec.${process.pid}.tmp`)
+  writeFileSync(file, paths.join('\0') + '\0')
+  try {
+    return await git(cwd, ['--literal-pathspecs', ...args, `--pathspec-from-file=${file}`, '--pathspec-file-nul'], signal)
+  } finally {
+    rmSync(file, { force: true })
+  }
 }

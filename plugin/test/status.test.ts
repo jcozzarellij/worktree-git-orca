@@ -113,7 +113,8 @@ test('status outside a git repo fails with a readable notice and the command', a
 
   assert.equal(res.ok, false)
   assert.match(res.error, /not a git repository/i)
-  assert.match(res.command, /^git .*status --porcelain=v2 /)
+  // Every git command of a workspace starts by finding its repository root.
+  assert.match(res.command, /^git .*rev-parse --show-toplevel/)
 })
 
 test('status without a focused workspace fails with a readable notice', async () => {

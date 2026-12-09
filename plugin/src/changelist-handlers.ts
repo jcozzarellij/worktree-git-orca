@@ -26,7 +26,7 @@ import type {
 
 /** Reconciles the state with the workspace's changes, then applies `op` and saves. */
 async function withState(ctx: HandlerContext, op: (state: ChangelistState) => ChangelistState): Promise<ChangelistState> {
-  const { path: cwd } = await ctx.workspace()
+  const cwd = await ctx.repoTop()
   const [status, gitDir] = await Promise.all([readStatus(cwd, ctx.signal), gitDirOf(cwd, ctx.signal)])
   return updateChangelistState(gitDir, (s) => op(reconcile(s, status.files)))
 }
