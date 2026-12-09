@@ -1,4 +1,6 @@
 import { afterEach, assert, test } from 'orca/testing'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { setClaudeExecutor, type ClaudeRun } from '../src/claude.ts'
 import { cleanupTemps, makeRepo, mountOn } from './helpers.ts'
 
@@ -51,7 +53,32 @@ test('generateMessage sends the default instructions with branch, changelist, st
   assert.match(prompt, /Pista del usuario \(puede estar vacía\): arregla el uno\n/)
   assert.match(prompt, /Conventional Commits en español/)
   assert.doesNotMatch(prompt, /\{\{/)
-  assert.deepEqual(runs[0].args, ['-p', '--model', 'haiku', '--effort', 'low', '--tools', '', '--no-session-persistence'])
+  assert.deepEqual(runs[0].args.slice(0, 8), ['-p', '--model', 'haiku', '--effort', 'low', '--tools', '', '--no-session-persistence'])
+})
+
+test('claude runs from a neutral temp folder without the repo settings, hooks or MCP servers', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  repo.write('a.txt', 'b\n')
+  let seen: { cwd: string; settings: unknown; cwdExisted: boolean } | undefined
+  const runs = fakeClaude(async (run) => {
+    const file = run.args[run.args.indexOf('--settings') + 1]
+    seen = { cwd: run.cwd, settings: JSON.parse(readFileSync(file, 'utf8')), cwdExisted: existsSync(run.cwd) }
+    return { code: 0, stdout: 'fix: x', stderr: '' }
+  })
+
+  const res = await call(repo.dir, 'generateMessage')
+
+  assert.equal(res.ok, true)
+  const args = runs[0].args
+  assert.deepEqual(args.slice(0, 8), ['-p', '--model', 'haiku', '--effort', 'low', '--tools', '', '--no-session-persistence'])
+  assert.deepEqual(args.slice(args.indexOf('--setting-sources'), args.indexOf('--setting-sources') + 2), ['--setting-sources', 'user'])
+  assert.ok(args.includes('--strict-mcp-config'))
+  assert.deepEqual(seen!.settings, { disableAllHooks: true })
+  assert.equal(seen!.cwdExisted, true)
+  const top = realpathSync.native(repo.dir)
+  assert.ok(!resolve(seen!.cwd).startsWith(top) && !top.startsWith(resolve(seen!.cwd)), `claude ran in ${seen!.cwd}`)
+  // The temp folder is removed afterwards.
+  assert.equal(existsSync(seen!.cwd), false)
 })
 
 test('generateMessage sends only the checked files, including the content of checked unversioned files', async () => {
@@ -97,14 +124,21 @@ test('a large diff is cut to about 60 KB and followed by a --stat summary of eve
   assert.match(diff, / nuevo\.txt \(sin versionar\) \| 1 \+/)
 })
 
-test('a small diff is sent whole, without a summary', async () => {
+test('a small diff is sent whole, followed by the --stat summary of the checked files', async () => {
   const repo = makeRepo({ 'a.txt': 'a\n' })
   repo.write('a.txt', 'b\n')
+  repo.write('nuevo.txt', 'n\n')
+  await call(repo.dir, 'setChecked', { paths: ['nuevo.txt'], checked: true })
   const runs = fakeClaude()
 
   await call(repo.dir, 'generateMessage')
 
-  assert.doesNotMatch(runs[0].input, /diff recortado|--stat/)
+  const prompt = runs[0].input
+  const diff = prompt.slice(prompt.indexOf('Diff: '), prompt.indexOf('Commits recientes: '))
+  assert.doesNotMatch(diff, /diff recortado/)
+  assert.match(diff, /-a\n\+b\n/)
+  assert.match(diff, /\+n\n/)
+  assert.match(diff, /Resumen \(--stat\) de todos los archivos marcados:\n a\.txt +\| 2 \+-\n.*\n? nuevo\.txt \(sin versionar\) \| 1 \+/)
 })
 
 test('the reply comes back as the message, trimmed', async () => {
@@ -144,7 +178,7 @@ test('the generation uses the configured model, effort and language', async () =
 
   await call(repo.dir, 'generateMessage', {}, { language: 'en', model: 'sonnet', effort: 'high' })
 
-  assert.deepEqual(runs[0].args, ['-p', '--model', 'sonnet', '--effort', 'high', '--tools', '', '--no-session-persistence'])
+  assert.deepEqual(runs[0].args.slice(0, 8), ['-p', '--model', 'sonnet', '--effort', 'high', '--tools', '', '--no-session-persistence'])
   assert.match(runs[0].input, /Conventional Commits en inglés/)
 })
 

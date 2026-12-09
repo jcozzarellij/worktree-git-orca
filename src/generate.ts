@@ -3,13 +3,15 @@
 // selection only (never files of unchecked changelists) and go to
 // `claude -p` on stdin; the reply is the message. A variable the template
 // does not use is neither computed nor sent.
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runClaude } from './claude.ts'
 import { git } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
 import { updateReconciled, type Reconciled } from './selection.ts'
 import {
+  CLAUDE_SETTINGS,
   LANGUAGE_TEXT,
   REPO_INSTRUCTIONS_FILE,
   claudeArgs,
@@ -63,8 +65,8 @@ function readRepoInstructions(top: string): string | null {
 
 const isBinary = (buf: Buffer) => buf.subarray(0, 8000).includes(0)
 
-/** Unified diff of a new, untracked file: its whole content as added lines. */
-function untrackedDiff(top: string, path: string): string {
+/** Unified diff of a new, unversioned file: its whole content as added lines. */
+function unversionedDiff(top: string, path: string): string {
   const buf = readFileSync(join(top, path))
   const header = `diff --git a/${path} b/${path}\nnew file (sin versionar)\n--- /dev/null\n+++ b/${path}\n`
   if (isBinary(buf)) return `${header}Binary file\n`
@@ -73,7 +75,7 @@ function untrackedDiff(top: string, path: string): string {
   return `${header}@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => '+' + l).join('\n')}\n`
 }
 
-function untrackedLines(top: string, path: string): string {
+function unversionedLines(top: string, path: string): string {
   const buf = readFileSync(join(top, path))
   if (isBinary(buf)) return 'Bin'
   const n = buf.toString('utf8').split('\n').filter((_, i, a) => i < a.length - 1 || a[i] !== '').length
@@ -97,7 +99,7 @@ async function computeVariables(
   const checked = new Set(state.checked)
   const files = status.files.filter((f) => checked.has(f.path))
   const versioned = files.filter((f) => f.status !== '?')
-  const untracked = files.filter((f) => f.status === '?')
+  const unversioned = files.filter((f) => f.status === '?')
   // A rename is diffed whole: both of its paths.
   const groups = versioned.map((f) => (f.origPath !== undefined ? [f.path, f.origPath] : [f.path]))
   const base = status.branch?.oid ? 'HEAD' : EMPTY_TREE
@@ -107,21 +109,19 @@ async function computeVariables(
   if (used.has('changelist')) {
     const ids = new Set(versioned.map((f) => state.assignments[f.path] ?? state.activeId))
     const names = state.changelists.filter((c) => ids.has(c.id)).map((c) => c.name)
-    if (untracked.length) names.push('Unversioned Files')
+    if (unversioned.length) names.push('Unversioned Files')
     values.changelist = names.join(', ')
   }
   if (used.has('status')) values.status = files.map(statusLine).join('\n')
   if (used.has('diff')) {
     const diffArgs = ['diff', base, '-M', '--no-ext-diff', '--no-color']
-    const tracked = await gitPaths(top, diffArgs, groups, signal)
-    const diff = (tracked + untracked.map((f) => untrackedDiff(top, f.path)).join('')).trimEnd() + '\n'
-    const cut = truncateDiff(diff)
-    if (cut === null) values.diff = diff.trimEnd()
-    else {
-      const trackedStat = await gitPaths(top, ['diff', base, '-M', '--no-color', '--stat=200'], groups, signal)
-      const untrackedStat = untracked.map((f) => ` ${f.path} (sin versionar) | ${untrackedLines(top, f.path)}\n`).join('')
-      values.diff = `${cut}\nResumen (--stat) de todos los archivos marcados:\n${trackedStat}${untrackedStat}`.trimEnd()
-    }
+    const versionedDiff = await gitPaths(top, diffArgs, groups, signal)
+    const diff = (versionedDiff + unversioned.map((f) => unversionedDiff(top, f.path)).join('')).trimEnd() + '\n'
+    // Whole or cut to ~60 KB, always followed by the --stat of every checked file.
+    const shown = truncateDiff(diff) ?? diff
+    const versionedStat = await gitPaths(top, ['diff', base, '-M', '--no-color', '--stat=200'], groups, signal)
+    const unversionedStat = unversioned.map((f) => ` ${f.path} (sin versionar) | ${unversionedLines(top, f.path)}\n`).join('')
+    values.diff = `${shown.trimEnd()}\n\nResumen (--stat) de todos los archivos marcados:\n${versionedStat}${unversionedStat}`.trimEnd()
   }
   if (used.has('recent_commits')) {
     values.recent_commits = status.branch?.oid ? (await git(top, ['log', '-10', '--format=%s', 'HEAD'], signal)).trim() : ''
@@ -129,6 +129,24 @@ async function computeVariables(
   if (used.has('hint')) values.hint = hint
   if (used.has('language')) values.language = LANGUAGE_TEXT[language]
   return values
+}
+
+/**
+ * Runs `run` in a new empty temp folder holding the claude settings file, so
+ * claude sees no repo (no CLAUDE.md, project settings or hooks); the prompt is
+ * all it gets. The folder is removed afterwards.
+ */
+async function runInNeutralFolder<T>(run: (cwd: string, settingsFile: string) => Promise<T>): Promise<T> {
+  const dir = mkdtempSync(join(tmpdir(), 'orca-changes-claude-'))
+  try {
+    const settingsFile = join(dir, 'claude-settings.json')
+    writeFileSync(settingsFile, JSON.stringify(CLAUDE_SETTINGS))
+    return await run(dir, settingsFile)
+  } finally {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+    } catch { /* a killed claude may still hold it: left for the OS temp cleanup */ }
+  }
 }
 
 export async function generateMessageHandler(input: Partial<GenerateMessageInput>, ctx: HandlerContext): Promise<GenerateMessageResult> {
@@ -150,7 +168,9 @@ export async function generateMessageHandler(input: Partial<GenerateMessageInput
     const prompt = renderTemplate(config.template, values)
     if (signal.aborted) return cancelled()
 
-    const res = await runClaude({ args: claudeArgs(config), input: prompt, cwd: top, signal })
+    const res = await runInNeutralFolder((cwd, settingsFile) =>
+      runClaude({ args: [...claudeArgs(config), '--settings', settingsFile], input: prompt, cwd, signal })
+    )
     if (signal.aborted) return cancelled()
     if (res.code !== 0) {
       const first = res.stderr.split(/\r?\n/).map((l) => l.trim()).find(Boolean)
