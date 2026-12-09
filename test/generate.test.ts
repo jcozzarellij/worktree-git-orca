@@ -24,7 +24,7 @@ afterEach(() => {
 async function call(dir: string, name: string, input: Record<string, unknown> = {}, settings?: Record<string, unknown>): Promise<any> {
   const { worker } = await mountOn(dir, settings)
   try {
-    const res: any = await worker.request(name, input)
+    const res: any = await worker.request(name, input as any)
     assert.deepEqual(worker.refusals, [])
     return res
   } finally {
@@ -52,7 +52,7 @@ test('generateMessage sends the default instructions with branch, changelist, st
   assert.match(prompt, /Commits recientes: feat: segundo commit\ninitial\n/)
   assert.match(prompt, /Pista del usuario \(puede estar vacía\): arregla el uno\n/)
   assert.match(prompt, /Conventional Commits en español/)
-  assert.doesNotMatch(prompt, /\{\{/)
+  assert.ok(!/\{\{/.test(prompt), `unexpected match for /\{\{/`)
   assert.deepEqual(runs[0].args.slice(0, 8), ['-p', '--model', 'haiku', '--effort', 'low', '--tools', '', '--no-session-persistence'])
 })
 
@@ -99,7 +99,7 @@ test('generateMessage sends only the checked files, including the content of che
   assert.match(prompt, /Changelist: Changes, Unversioned Files\n/)
   assert.match(prompt, /\+a cambiado\n/)
   assert.match(prompt, /\+contenido nuevo\n/)
-  assert.doesNotMatch(prompt, /secreto|no-subir|otro sin marcar|nada/)
+  assert.ok(!/secreto|no-subir|otro sin marcar|nada/.test(prompt), `unexpected match for /secreto|no-subir|otro sin marcar|nada/`)
 })
 
 test('a large diff is cut to about 60 KB and followed by a --stat summary of every checked file', async () => {
@@ -135,7 +135,7 @@ test('a small diff is sent whole, followed by the --stat summary of the checked 
 
   const prompt = runs[0].input
   const diff = prompt.slice(prompt.indexOf('Diff: '), prompt.indexOf('Commits recientes: '))
-  assert.doesNotMatch(diff, /diff recortado/)
+  assert.ok(!/diff recortado/.test(diff), `unexpected match for /diff recortado/`)
   assert.match(diff, /-a\n\+b\n/)
   assert.match(diff, /\+n\n/)
   assert.match(diff, /Resumen \(--stat\) de todos los archivos marcados:\n a\.txt +\| 2 \+-\n.*\n? nuevo\.txt \(sin versionar\) \| 1 \+/)
@@ -216,7 +216,7 @@ test('the global template replaces the default, and data whose variable it omits
   await call(repo.dir, 'generateMessage', { hint: 'pista-privada' }, { template: 'Global: {{branch}} / {{status}}' })
 
   assert.equal(runs[0].input, 'Global: main / M a.txt')
-  assert.doesNotMatch(runs[0].input, /contenido-secreto|pista-privada|initial/)
+  assert.ok(!/contenido-secreto|pista-privada|initial/.test(runs[0].input), `unexpected match for /contenido-secreto|pista-privada|initial/`)
 })
 
 test('the repo instructions file wins over the global template', async () => {

@@ -9,7 +9,7 @@ afterEach(cleanupTemps)
 async function call(dir: string, name: string, input: Record<string, unknown> = {}): Promise<any> {
   const { worker } = await mountOn(dir)
   try {
-    const res: any = await worker.request(name, input)
+    const res: any = await worker.request(name, input as any)
     assert.deepEqual(worker.refusals, [])
     return res
   } finally {
