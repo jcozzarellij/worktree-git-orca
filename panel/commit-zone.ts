@@ -28,6 +28,8 @@ export type CommitZoneDeps = PanelBridge & {
 /** claude can take a while: the request may wait up to the bridge's maximum. */
 const GENERATE_TIMEOUT_MS = 120_000
 const DRAFTS_KEY = 'changes.drafts.v1'
+/** The toasts of one AI generation replace each other: "Generando…" → its result. */
+const GENERATE_TOAST = 'generate'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -236,7 +238,7 @@ export function commitZone(deps: CommitZoneDeps) {
     generating.set(key, id)
     const hint = els.msg.value.trim()
     render()
-    deps.toast('Generando el mensaje con IA… (✨ o Ctrl+Alt+G para cancelar)')
+    deps.toast('Generando el mensaje con IA… (✨ o Ctrl+Alt+G para cancelar)', '', undefined, GENERATE_TOAST)
     try {
       // Checkbox writes still queued must land first: the worker reads the saved selection.
       await deps.writes.idle()
@@ -248,14 +250,14 @@ export function commitZone(deps: CommitZoneDeps) {
         if (key === shown) replaceMessage(res.message)
         else updateDraft(key, { message: res.message })
         const where = key === shown ? '' : ' (guardado en el borrador de su workspace)'
-        deps.toast(`Mensaje generado${hint ? ' usando tu pista' : ''}${where}. Ctrl+Z para deshacer.`, 'ok')
+        deps.toast(`Mensaje generado${hint ? ' usando tu pista' : ''}${where}. Ctrl+Z para deshacer.`, 'ok', undefined, GENERATE_TOAST)
       } else if ('cancelled' in res && res.cancelled) {
-        deps.toast('Generación cancelada.')
+        deps.toast('Generación cancelada.', '', undefined, GENERATE_TOAST)
       } else {
-        deps.toast(failureMessage(res), 'err')
+        deps.toast(failureMessage(res), 'err', undefined, GENERATE_TOAST)
       }
     } catch (err) {
-      deps.toast(failureText(err), 'err')
+      deps.toast(failureText(err), 'err', undefined, GENERATE_TOAST)
     } finally {
       if (generating.get(key) === id) generating.delete(key)
       render()

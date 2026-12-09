@@ -128,9 +128,9 @@ export function settingsView(deps: SettingsViewDeps) {
     body.append(tplLabel, help(), error)
 
     const foot = el('div', 'cfg-f')
-    const reset = el('button', 'btn', 'Restaurar por defecto')
+    const reset = el('button', 'btn ghost', 'Restaurar por defecto')
     reset.type = 'button'
-    const cancel = el('button', 'btn', 'Cancelar')
+    const cancel = el('button', 'btn ghost', 'Cancelar')
     cancel.type = 'button'
     const save = el('button', 'btn primary', 'Guardar')
     save.type = 'submit'

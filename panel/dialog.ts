@@ -2,7 +2,10 @@
 // nothing there). One <dialog> at a time, built from DOM nodes (never
 // innerHTML with user data). `onSubmit` may run the request and return an
 // error message: the dialog then stays open and shows it, so the user can fix
-// the input (e.g. a taken changelist name). Styles live in index.html.
+// the input (e.g. a taken changelist name). They look like Orca's dialogs:
+// a header with a warning icon on destructive ones and a close ×, buttons on
+// the right, a spinner on OK while it works. Styles live in index.html.
+import { iconMarkup } from './icons.ts'
 
 export type DialogField =
   | { kind: 'text'; name: string; label: string; value?: string; required?: boolean; placeholder?: string }
@@ -120,7 +123,19 @@ export function openDialog(spec: DialogSpec): Promise<DialogValues | null> {
   const dlg = el('dialog', 'dlg' + (spec.danger ? ' danger' : ''))
   const form = el('form')
   form.method = 'dialog'
-  form.append(el('h3', undefined, spec.title))
+  const head = el('div', 'dlg-h')
+  if (spec.danger) {
+    const ico = el('span', 'dlg-ico')
+    ico.innerHTML = iconMarkup('triangle-alert', 16) // static markup
+    head.append(ico)
+  }
+  head.append(el('h3', undefined, spec.title))
+  const x = el('button', 'dlg-x')
+  x.type = 'button'
+  x.setAttribute('aria-label', 'Cerrar')
+  x.innerHTML = iconMarkup('x', 14) // static markup
+  head.append(x)
+  form.append(head)
   const body = el('div', 'body')
   if (spec.message) body.append(el('p', 'msg', spec.message))
   for (const f of fields) body.append(fieldEl(f))
@@ -136,7 +151,7 @@ export function openDialog(spec: DialogSpec): Promise<DialogValues | null> {
   form.append(body)
 
   const foot = el('div', 'foot')
-  const cancel = el('button', 'btn', spec.cancelLabel ?? 'Cancelar')
+  const cancel = el('button', 'btn ghost', spec.cancelLabel ?? 'Cancelar')
   cancel.type = 'button'
   const ok = el('button', 'btn ' + (spec.danger ? 'danger' : 'primary'), spec.okLabel ?? 'Aceptar')
   ok.type = 'submit'
@@ -149,12 +164,14 @@ export function openDialog(spec: DialogSpec): Promise<DialogValues | null> {
     let result: DialogValues | null = null
     let busy = false
     cancel.addEventListener('click', () => dlg.close('cancel'))
+    x.addEventListener('click', () => dlg.close('cancel'))
     form.addEventListener('submit', async (e) => {
       e.preventDefault()
       if (busy) return
       const values = valuesOf(form, fields)
       busy = true
       ok.disabled = true
+      ok.classList.add('busy')
       try {
         const problem = await spec.onSubmit?.(values)
         if (problem) {
@@ -173,6 +190,7 @@ export function openDialog(spec: DialogSpec): Promise<DialogValues | null> {
       } finally {
         busy = false
         ok.disabled = false
+        ok.classList.remove('busy')
       }
     })
     // Ctrl+Enter accepts from a textarea (Enter adds a line there).

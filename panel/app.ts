@@ -10,12 +10,13 @@ import { checkState, checkedCount, setChecked, toggledValue } from '../src/share
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
 import { clickSelect, emptySelection, navigate, pruneSelection, type Arrow } from '../src/shared/tree-selection.ts'
 import { canDrag, dragStart, dropTarget } from '../src/shared/drag.ts'
-import { failureText, request, type PanelBridge, type ToastAction, type ToastKind } from './bridge.ts'
+import { failureText, request, type PanelBridge } from './bridge.ts'
 import { changelistActions } from './changelists.ts'
 import { commitZone } from './commit-zone.ts'
 import { isDialogOpen } from './dialog.ts'
 import { fileActions } from './file-actions.ts'
 import { iconSpan, paintStaticIcons } from './icons.ts'
+import { toaster } from './toaster.ts'
 import { closeMenu, isMenuOpen } from './menu.ts'
 import { reportPresence } from './presence.ts'
 import { remoteSync } from './remote-sync.ts'
@@ -39,7 +40,7 @@ const els = {
   newChangelist: $<HTMLButtonElement>('new-changelist'),
   notice: $<HTMLDivElement>('notice'),
   list: $<HTMLDivElement>('list'),
-  toast: $<HTMLDivElement>('toast'),
+  toasts: $<HTMLDivElement>('toasts'),
   commitZone: $<HTMLDivElement>('commit-zone'),
   counter: $<HTMLSpanElement>('counter'),
   gear: $<HTMLButtonElement>('gear')
@@ -186,25 +187,13 @@ function showNotice(message: string | null, command?: string): void {
   if (command) els.notice.append(el('code', undefined, command))
 }
 
-let toastTimer: number | undefined
-function toast(text: string, kind: ToastKind = '', action?: ToastAction): void {
-  els.toast.textContent = text
-  els.toast.className = 'toast' + (kind ? ` ${kind}` : '')
-  if (action) {
-    const btn = el('button', 'btn sm act', action.label) as HTMLButtonElement
-    btn.type = 'button'
-    btn.addEventListener('click', () => {
-      els.toast.hidden = true
-      action.run()
-    })
-    els.toast.append(el('br'), btn)
-  }
-  // Above the commit zone, never over the message box.
-  els.toast.style.bottom = `${els.commitZone.offsetHeight + 8}px`
-  els.toast.hidden = false
-  clearTimeout(toastTimer)
-  // A toast with a button stays longer, to give time to press it.
-  toastTimer = window.setTimeout(() => (els.toast.hidden = true), action ? 20_000 : 5000)
+const toasts = toaster(els.toasts)
+/** Toasts sit above the commit zone, never over the message box. */
+const placeToasts = () => els.toasts.style.setProperty('bottom', `${els.commitZone.offsetHeight + 8}px`)
+new ResizeObserver(placeToasts).observe(els.commitZone)
+const toast: PanelBridge['toast'] = (text, kind, action, key) => {
+  placeToasts()
+  toasts.show(text, kind, action, key)
 }
 
 // ── Data ──
@@ -299,6 +288,13 @@ function commitFiles(paths: string[]): void {
   commits.focusMessage()
 }
 
+/** Highlights ↑/↓ for a moment (restarting the highlight if it is running). */
+function flashSync(): void {
+  els.sync.classList.remove('flash')
+  void els.sync.offsetWidth
+  els.sync.classList.add('flash')
+}
+
 /** Shows the branch a write returned right away, before the next status. */
 function applyBranch(branch: BranchStatus): void {
   if (!state.snapshot) return
@@ -310,7 +306,7 @@ function applyBranch(branch: BranchStatus): void {
 
 const busy = activity()
 const commits = commitZone({ ...bridge, snapshot: () => state.snapshot, writes, activity: busy, applyBranch })
-remoteSync({ ...bridge, writes, activity: busy, applyBranch })
+remoteSync({ ...bridge, writes, activity: busy, applyBranch, flashSync })
 const settings = settingsView(bridge)
 els.gear.addEventListener('click', () => void settings.open())
 
@@ -534,7 +530,8 @@ function runAction(a: ChangesAction): void {
     case 'copyPath': {
       const root = state.snapshot?.root
       const text = a.paths.map((p) => (a.absolute && root ? absolutePath(root, p) : p)).join('\n')
-      toast(copyText(text) ? `Copiado: ${text}` : 'No se pudo copiar.')
+      if (copyText(text)) toast(`Copiado: ${text}`, 'ok')
+      else toast('No se pudo copiar.', 'err')
       break
     }
     case 'showDiff': void fileOps.showDiff(a.path); break
