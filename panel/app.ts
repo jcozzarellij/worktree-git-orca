@@ -9,6 +9,7 @@ import { checkState, checkedCount, setChecked, toggledValue } from '../src/share
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
 import { changelistActions } from './changelists.ts'
 import { isDialogOpen } from './dialog.ts'
+import { diffView } from './diff-view.ts'
 import { closeMenu, isMenuOpen, openMenu, type MenuItem } from './menu.ts'
 import { reportPresence } from './presence.ts'
 
@@ -361,7 +362,18 @@ els.list.addEventListener('click', (e) => {
 
 els.list.addEventListener('dblclick', (e) => {
   const r = rowOf((e.target as HTMLElement).closest<HTMLElement>('.row')?.dataset.key)
-  if (r && r.kind !== 'file' && !(e.target as HTMLElement).closest('.chev, .cb')) toggleOpen(r)
+  if (!r || (e.target as HTMLElement).closest('.chev, .cb')) return
+  if (r.kind === 'file') void diff.open(r.file.path)
+  else toggleOpen(r)
+})
+
+// Enter on a file row shows its diff (Show Diff, #8).
+els.list.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+  const r = rowOf(state.selected ?? undefined)
+  if (r?.kind !== 'file') return
+  e.preventDefault()
+  void diff.open(r.file.path)
 })
 
 // Space checks or unchecks the selected row, like clicking its checkbox.
@@ -400,6 +412,8 @@ const changelists = changelistActions({
   toast
 })
 
+const diff = diffView({ request, wsInput, toast, onClose: () => els.list.focus() })
+
 /** Keys of the selected rows. A list so multi-select (#6) plugs in here. */
 function selectedKeys(): string[] {
   return state.selected ? [state.selected] : []
@@ -425,6 +439,7 @@ function runAction(a: ChangesAction): void {
       toast(copyText(text) ? `Copiado: ${text}` : 'No se pudo copiar.')
       break
     }
+    case 'showDiff': void diff.open(a.path); break
     case 'expandAll': els.expand.click(); break
     case 'collapseAll': els.collapse.click(); break
     case 'refresh': void refresh(); break
@@ -474,7 +489,7 @@ document.addEventListener('contextmenu', (e) => {
   // Leave editable fields to Orca's own Cut/Copy/Paste menu.
   if (target.closest('textarea, input, [contenteditable="true"]')) return
   e.preventDefault()
-  if (isDialogOpen()) return
+  if (isDialogOpen() || diff.isOpen()) return
   // Right-click on a row that is not selected makes it the selection (PyCharm).
   const r = rowOf(target.closest<HTMLElement>('.row')?.dataset.key)
   if (r && !selectedKeys().includes(r.key)) { state.selected = r.key; render() }
@@ -488,8 +503,13 @@ document.addEventListener('contextmenu', (e) => {
   ], { onClose: () => els.list.focus() })
 })
 
-// PyCharm shortcuts of this ticket: F2 edits the changelist, Alt+Mayús+M moves.
+// PyCharm shortcuts: F2 edits the changelist, Alt+Mayús+M moves, Ctrl+D shows the diff.
 document.addEventListener('keydown', (e) => {
+  // The diff view handles its own keys; Esc here covers focus lost to the page.
+  if (diff.isOpen()) {
+    if (e.key === 'Escape' && !isDialogOpen()) { e.preventDefault(); diff.close() }
+    return
+  }
   if (isMenuOpen() || isDialogOpen()) return
   if ((e.target as HTMLElement).closest('textarea, input, select, [contenteditable="true"]')) return
   const sel = currentSelection()
@@ -497,6 +517,10 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'F2') {
     e.preventDefault()
     if (sel.changelist) void changelists.edit(sel.changelist)
+  } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyD') {
+    // Show Diff (#8): the first selected file.
+    e.preventDefault()
+    if (sel.files.length) void diff.open(sel.files[0].path)
   } else if (e.altKey && e.shiftKey && e.code === 'KeyM') {
     e.preventDefault()
     if (sel.tracked.length) void changelists.moveDialog(sel.tracked)
@@ -522,7 +546,7 @@ orca.on('theme', ({ colorScheme }) => console.warn('[changes] theme ' + colorSch
 orca.on('workspace.changed', (payload: any) => {
   // Frames only see identity:/folder: ids; with none the worker uses the focused workspace.
   const next = payload?.context?.workspaceId ?? null
-  if (next !== state.workspaceId) { state.selected = null; closeMenu() }
+  if (next !== state.workspaceId) { state.selected = null; closeMenu(); diff.close() }
   state.workspaceId = next
   void refresh()
 })
