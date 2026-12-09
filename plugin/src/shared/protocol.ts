@@ -1,6 +1,7 @@
 // Shapes exchanged between the panel and the worker through plugin.request.
 // Pure types only: imported by both sides, so no node:* and no DOM here.
 import type { Changelist } from './changelists.ts'
+import type { ParsedDiff } from './diff.ts'
 
 export type { Changelist }
 
@@ -56,6 +57,8 @@ export type BranchStatus = {
 
 export type StatusSnapshot = {
   workspace: WorkspaceInfo
+  /** Absolute repository root (native separators); file paths are relative to it. */
+  root: string
   branch: BranchStatus
   files: FileEntry[]
   changelists: Changelist[]
@@ -133,7 +136,9 @@ export type CancelGenerateInput = { id?: string }
 
 export type CancelGenerateResult = Result<{ cancelled: number }>
 
-/** The commit instructions settings as the ⚙ view edits them (#11). */
+// ── Commit instructions settings (ticket #11) ──
+
+/** The commit instructions settings as the ⚙ view edits them. */
 export type CommitSettings = {
   language: 'es' | 'en' | 'repo'
   model: string
@@ -156,3 +161,34 @@ export type SettingsGetResult = Result<{ settings: CommitSettings; defaultTempla
 export type SettingsSetInput = Partial<CommitSettings>
 
 export type SettingsSetResult = Result<{ settings: CommitSettings }>
+
+// ── Diff view (ticket #8) ──
+
+export type { DiffLine, DiffLineKind } from './diff.ts'
+
+/** diff / openDifftool input: a changed file, repo-relative as in FileChange.path. */
+export type DiffInput = WorkspaceInput & { path: string }
+
+/** One file's diff against HEAD, already split into lines. */
+export type DiffResult = Result<ParsedDiff & {
+  path: string
+  origPath?: string
+  status: FileStatus
+  /** A git difftool is configured: the view offers to open it. */
+  hasDifftool: boolean
+}>
+
+export type OpenDifftoolResult = Result<{}>
+
+// ── File actions (ticket #7) ──
+
+/** rollback, deleteFiles, addToVcs: repo-relative paths of the selection. */
+export type FileActionInput = WorkspaceInput & { paths: string[] }
+
+/** The paths the action changed (those that had something to do), sorted. */
+export type FileActionResult = Result<{ paths: string[] }>
+
+/** openInEditor: repo-relative paths to open in Orca's editor (`path` for just one, as the diff view sends). */
+export type OpenInEditorInput = WorkspaceInput & { paths?: string[]; path?: string }
+
+export type OpenInEditorResult = Result<{ opened: string[] }>

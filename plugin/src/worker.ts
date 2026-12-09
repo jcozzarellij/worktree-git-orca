@@ -1,6 +1,9 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { changelistHandlers } from './changelist-handlers.ts'
 import { commitHandler } from './commit.ts'
+import { diffHandler, openDifftoolHandler } from './diff.ts'
+import { openInEditorHandler } from './editor.ts'
+import { fileActionHandlers } from './file-actions.ts'
 import { cancelGenerateHandler, generateMessageHandler } from './generate.ts'
 import { registerHandlers } from './handlers.ts'
 import { fetchHandler, pullHandler, pushHandler } from './remote.ts'
@@ -18,11 +21,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     ...changelistHandlers,
     setChecked: setCheckedHandler,
     commit: commitHandler,
+    ...fileActionHandlers,
+    openInEditor: openInEditorHandler,
     fetch: fetchHandler,
     pull: pullHandler,
     push: pushHandler,
     generateMessage: generateMessageHandler,
     cancelGenerate: cancelGenerateHandler,
+    diff: diffHandler,
+    openDifftool: openDifftoolHandler,
     'settings.get': settingsGetHandler,
     'settings.set': settingsSetHandler
   })

@@ -179,6 +179,24 @@ dialog.cfg form { height: 100%; display: flex; flex-direction: column; }
 .toast[hidden] { display: none; }
 .toast.err { border-left-color: var(--orca-destructive, #e5534b); }
 .toast.ok { border-left-color: var(--st-add); }
+
+/* Diff view (panel/diff-view.ts): overlay over the whole panel */
+.diff { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; outline: none;
+  background: var(--orca-background, #161616); }
+.diff-h { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--orca-border, #2d2d2d); font-size: 12px; min-width: 0; }
+.diff-h .p { font-family: var(--orca-font-mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.diff-h .meta { margin-left: 0; padding-left: 0; }
+.btn.sm { height: 24px; padding: 0 8px; font-size: 12px; flex: none; }
+.diff-b { flex: 1; overflow: auto; font: 12px/1.55 var(--orca-font-mono, monospace); padding: 6px 0; user-select: text; }
+.dl { display: flex; white-space: pre; padding-right: 12px; min-width: max-content; }
+.dl .n { width: 38px; text-align: right; padding-right: 8px; color: var(--orca-muted-foreground, #8f8f8f); opacity: .7; flex: none; user-select: none; }
+.dl.add { background: color-mix(in srgb, var(--st-add) 16%, transparent); }
+.dl.del { background: color-mix(in srgb, var(--st-del) 16%, transparent); }
+.dl.hunk { color: var(--orca-primary, #86a8f5); background: color-mix(in srgb, var(--orca-primary, #86a8f5) 8%, transparent); }
+.dl.note { color: var(--orca-muted-foreground, #8f8f8f); font-style: italic; }
+.diff-msg { padding: 24px 16px; text-align: center; color: var(--orca-muted-foreground, #8f8f8f); font: 12px var(--orca-font-sans, system-ui, sans-serif); }
+.diff-msg.err { color: var(--orca-destructive, #e5534b); }
+.diff-msg code { display: block; margin-top: 4px; font: 10.5px var(--orca-font-mono, monospace); color: var(--orca-muted-foreground, #8f8f8f); word-break: break-all; }
 </style>
 </head>
 <body>
