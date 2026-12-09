@@ -69,3 +69,15 @@ export type StatusResult = Result<StatusSnapshot>
 export type ProbeOutput = { ok: boolean; output: string }
 
 export type ProbeResult = Result<{ git: ProbeOutput; claude: ProbeOutput; node: string; cwd: string }>
+
+/** setChecked: the commit selection after the change. */
+export type SetCheckedResult = Result<{ checked: string[] }>
+
+/**
+ * commit input. Only `message` for now; `amend` and `push` (ticket #9) will
+ * be added as optional fields.
+ */
+export type CommitInput = { workspaceId?: string; message: string }
+
+/** A commit made from the commit selection. */
+export type CommitResult = Result<{ hash: string; files: string[] }>
