@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "changes-panel",
+  "name": "Changes",
+  "version": "0.1.0",
+  "description": "PyCharm-style commit window: changelists, commit selection and AI commit messages.",
+  "engines": { "orca": ">=1.4.291" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      { "id": "changes", "title": "Changes", "icon": "branch", "entry": "panel/index.html", "ui": "html", "whenHidden": "close" }
+    ],
+    "commands": [
+      { "id": "changes-panel.toggle", "title": "Changes: show or hide panel", "replaces": "sidebar.sourceControl.toggle" }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "settings:own" }
+  ]
+}
