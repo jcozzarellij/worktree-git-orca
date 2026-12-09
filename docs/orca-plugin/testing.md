@@ -1,6 +1,6 @@
 # Testing the plugin
 
-The only seam is the worker handlers, exercised over real temp git repos; `claude` is the only fake (`setClaudeExecutor`). Reuse `plugin/test/helpers.ts` (`makeRepo`, `makeWorktree`, `makeBareRemote`, `cloneRemote`, `tempDir` with spaces and ñ, `mountOn`). Pure panel logic lives in `plugin/src/shared/*.ts` with sibling `*.test.ts`; the html panel itself has no automated tests (see `manual-qa.md`).
+The only seam is the worker handlers, exercised over real temp git repos; the only fakes are `claude` (`setClaudeExecutor`) and the `orca` CLI (`setOrcaCliRunner` in `plugin/src/orca-cli.ts`), each with one test that runs the real executor against a stand-in script. Reuse `plugin/test/helpers.ts` (`makeRepo`, `makeWorktree`, `makeBareRemote`, `cloneRemote`, `tempDir` with spaces and ñ, `mountOn`). Pure panel logic lives in `plugin/src/shared/*.ts` with sibling `*.test.ts`; the html panel itself has no automated tests (see `manual-qa.md`).
 
 Run everything with `npm run check` from the repo root.
 

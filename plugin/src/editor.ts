@@ -17,19 +17,29 @@ function real(dir: string): string {
   }
 }
 
+/**
+ * A repo-relative `path` as Orca wants it: relative to the workspace root, with
+ * `/` separators; null when it lies outside the workspace folder.
+ */
+export async function workspacePath(ctx: HandlerContext, path: string): Promise<string | null> {
+  const root = real((await ctx.workspace()).path)
+  const rel = relative(root, join(await ctx.repoTop(), path))
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null
+  return rel.split(sep).join('/')
+}
+
+/** The notice for a file Orca cannot show because it lies outside the workspace. */
+export const outsideWorkspace = (path: string) => `${path} está fuera de la carpeta del workspace; Orca no puede abrirlo.`
+
 /** Opens repo-relative `paths` of the request's workspace in Orca's editor, in order. */
 export async function openInEditor(ctx: HandlerContext, paths: string[]): Promise<OpenInEditorResult> {
   const workspace = await ctx.workspace()
-  const root = real(workspace.path)
-  const top = await ctx.repoTop()
   const opened: string[] = []
   for (const path of paths) {
-    const rel = relative(root, join(top, path))
-    if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
-      return { ok: false, error: `${path} está fuera de la carpeta del workspace; Orca no puede abrirlo.` }
-    }
+    const rel = await workspacePath(ctx, path)
+    if (rel === null) return { ok: false, error: outsideWorkspace(path) }
     try {
-      await ctx.orca.host.call('editor.open', { workspaceId: workspace.id, path: rel.split(sep).join('/') }, { signal: ctx.signal })
+      await ctx.orca.host.call('editor.open', { workspaceId: workspace.id, path: rel }, { signal: ctx.signal })
     } catch (err: any) {
       return { ok: false, error: `No se pudo abrir ${path} en el editor: ${err?.message ?? err}` }
     }

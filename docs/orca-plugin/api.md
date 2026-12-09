@@ -147,6 +147,17 @@ await orca.host.call('editor.open', { workspaceId, path: 'src/a b/ñ.ts' })  // 
   2. Toggle semantics (closing when already shown) are not available from the API; the panel could tell the worker it is visible (request on load / `pagehide`) and the worker then calls `commands.run('sidebar.right.toggle')`. Implemented in `plugin/src/toggle.ts` with a `panel.presence` long-poll; verified live.
 - Test: `worker.command('<id>')` in `mountWorker` runs the handler (verified).
 
+### Only through the orca CLI
+Some of Orca's own UI has no host method; the `orca` CLI reaches it. Run it from the worker through `orcaCli()` in `plugin/src/orca-cli.ts` (finds `orca.cmd`, goes through cmd.exe; tests swap it with `setOrcaCliRunner`). List the rest with `orca --help`; `orca agent-context` prints every command's schema.
+- **Orca's diff tab** (the one its Source Control opens): `orca file diff <path> [--staged] --worktree path:<workspace root> --focus --json`. `<path>` is relative to the workspace root. Without `--staged` it shows unstaged changes (also for untracked files); with it, the index. `--focus` switches the window to it. Verified live; used by `openDiff` in `plugin/src/diff.ts`.
+- **Show a plugin panel**: `orca plugin open <key> --panel <id>` (see above).
+- **Open a file as a tab without a workspace id**: `orca file open <path> --worktree …` (`editor.open` is the host method when the id is at hand).
+
+### Looking native
+- Orca's icons are lucide glyphs; html panels do not get them, so `plugin/panel/icons.ts` copies the ones the panel needs (ISC licence).
+- Orca's tooltip is a pill in the foreground colour (light on dark themes) below the control; `plugin/panel/tooltip.ts` draws it for every `title`.
+- No host method shows Orca's in-app toasts or dialogs: `plugin/panel/toaster.ts` and `plugin/panel/dialog.ts` imitate them. `notifications.show({ title, body })` (panel or worker) is an OS notification, not an Orca toast.
+
 ## 4. Theme tokens and light/dark
 
 Frames get ONLY these CSS variables (docs/reference/plugin-theme-tokens.md "Frame CSS variables"), updated in place on theme change:

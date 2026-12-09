@@ -1,7 +1,8 @@
 // File actions of the panel (ticket #7): Rollback and Delete (both confirmed
-// with the list of files), Add to VCS and Jump to Source. The worker does the
+// with the list of files), Add to VCS, Jump to Source, and the diff (#14):
+// Show Diff opens Orca's own diff tab, Open in Difftool the git difftool. The worker does the
 // work and decides what each file needs; the panel asks, reports and refreshes.
-import type { Failure, FileActionResult, OpenInEditorResult } from '../src/shared/protocol.ts'
+import type { Failure, FileActionResult, OpenDiffResult, OpenDifftoolResult, OpenInEditorResult } from '../src/shared/protocol.ts'
 import { failureMessage, failureText, plural as count, type PanelBridge } from './bridge.ts'
 import { confirmDialog } from './dialog.ts'
 
@@ -55,14 +56,30 @@ export function fileActions(deps: PanelBridge) {
     if (paths.length) await write('addToVcs', paths, (n) => `${plural(n)} añadido${n === 1 ? '' : 's'} a git.`)
   }
 
-  /** Jump to Source (F4): opens the files in Orca's editor. Also for the diff view. */
+  /** Jump to Source (F4): opens the files in Orca's editor. */
   async function jumpToSource(paths: string[]): Promise<void> {
     if (!paths.length) return
     const res = await call<Extract<OpenInEditorResult, { ok: true }>>('openInEditor', paths)
     if (!res.ok) deps.toast(res.error, 'err')
   }
 
-  return { rollback, remove, addToVcs, jumpToSource }
+  /** A request about one file that only reports a failure. */
+  async function single(name: string, path: string): Promise<void> {
+    try {
+      const res = await deps.request<OpenDiffResult | OpenDifftoolResult>(name, { ...deps.wsInput(), path })
+      if (!res.ok) deps.toast(failureMessage(res), 'err')
+    } catch (err) {
+      deps.toast(failureText(err), 'err')
+    }
+  }
+
+  /** Show Diff (double-click, Enter, Ctrl+D): the file's diff in Orca's own diff tab. */
+  const showDiff = (path: string) => single('openDiff', path)
+
+  /** Open in Difftool: the git difftool the user configured. */
+  const openDifftool = (path: string) => single('openDifftool', path)
+
+  return { rollback, remove, addToVcs, jumpToSource, showDiff, openDifftool }
 }
 
 export type FileActions = ReturnType<typeof fileActions>

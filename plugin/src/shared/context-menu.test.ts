@@ -189,3 +189,22 @@ test('Show Diff opens the first selected file, unversioned ones included', () =>
   assert.deepEqual(onFolder.action, { type: 'showDiff', path: 'src/a.ts' })
   assert.equal(shape(changesMenu(selectionOf(rows, [groupKey('vacia')], snap), snap))['Show Diff'], false)
 })
+
+/** Every entry, submenus included, separators dropped. */
+const flat = (entries: MenuEntry<any>[]): any[] =>
+  entries.flatMap((e) => (e === 'sep' ? [] : [e, ...(e.submenu ? flat(e.submenu) : [])]))
+
+test('every action, submenus included, carries an icon, and only Rollback and Delete are marked as destructive', () => {
+  const menu = changesMenu(selectionOf(rows, [fileKey('src/a.ts')], snap), snap)
+  assert.deepEqual(flat(menu).filter((e) => !e.icon).map((e) => e.label), [])
+  assert.deepEqual(flat(menu).filter((e) => e.danger).map((e) => e.label), ['Rollback', 'Delete…'])
+})
+
+test('Open in Difftool is offered only when git has a difftool configured, and Show Diff always', () => {
+  const sel = selectionOf(rows, [fileKey('src/a.ts')], snap)
+  const without = changesMenu(sel, snap)
+  const withTool = changesMenu(sel, snap, { difftool: true })
+  assert.equal(find(without, 'Open in Difftool'), undefined)
+  assert.deepEqual(find(withTool, 'Open in Difftool').action, { type: 'openDifftool', path: 'src/a.ts' })
+  assert.deepEqual(find(without, 'Show Diff').action, { type: 'showDiff', path: 'src/a.ts' })
+})

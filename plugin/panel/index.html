@@ -5,10 +5,17 @@
 <style>
 /* Orca injects the --orca-* tokens and the light/dark class on <html>.
    Never declare --orca-* here: only read them (fallbacks are for a bare browser).
-   The panel surface is --orca-card, like Orca's native sidebar. */
+   The panel surface is --orca-card, like Orca's native sidebar. Sizes, rows,
+   hovers, menus and tooltips copy Orca's explorer and Source Control (#14). */
 :root {
   --st-a: #6aab73; --st-m: #6f9fef; --st-d: #8a8a8a; --st-u: #d4785f; --st-add: #6aab73; --st-del: #e06c63;
-  --sel: #2c3a55; --sel-blur: #2a2d33; --row-h: 22px; --ai: #e8c547;
+  --sel: #2c3a55; --sel-blur: #2a2d33; --row-h: 24px; --ai: #e8c547;
+  --fg: var(--orca-foreground, #e4e4e4); --muted: var(--orca-muted-foreground, #8f8f8f);
+  --line: var(--orca-border, #2d2d2d); --hover: color-mix(in srgb, var(--fg) 7%, transparent);
+  --press: color-mix(in srgb, var(--fg) 11%, transparent);
+  --radius: var(--orca-radius, 7px);
+  /* Orca's motion: short, ease-out. */
+  --ease: cubic-bezier(.16, 1, .3, 1); --fast: 120ms; --med: 160ms;
   /* Room left free at the bottom-right for Orca's floating ⊞ button. */
   --fab-clear: 40px;
 }
@@ -20,142 +27,209 @@ html.light {
 html, body { margin: 0; height: 100%; }
 body {
   background: var(--orca-card, var(--orca-background, #161616));
-  color: var(--orca-foreground, #e4e4e4);
+  color: var(--fg);
   font: 13px/1.4 var(--orca-font-sans, system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
   overflow: hidden;
   display: flex; flex-direction: column;
 }
 button { font: inherit; color: inherit; }
-svg { display: block; }
+svg { display: block; flex: none; }
+:focus-visible { outline: 1px solid var(--orca-ring, #86a8f5); outline-offset: -1px; }
 
-.hdr { padding: 10px 12px 4px; display: flex; align-items: center; gap: 8px; min-width: 0; }
-.branch { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; min-width: 0; flex: 1; }
+/* Header: like the explorer's title row; toolbar of ghost icon buttons. */
+.hdr { height: 34px; padding: 0 8px 0 12px; display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; }
+.branch { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; flex: 1; }
+.branch .i { color: var(--muted); }
 .branch b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.branch .ws { color: var(--orca-muted-foreground, #8f8f8f); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
-.sync { display: flex; gap: 8px; color: var(--orca-muted-foreground, #8f8f8f); font: 12px var(--orca-font-mono, monospace); flex: none; }
+.branch .ws { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.sync { display: flex; gap: 8px; color: var(--muted); font: 11.5px var(--orca-font-mono, monospace); flex: none; }
 .sync .hot { color: var(--orca-primary, #86a8f5); }
-.toolbar { display: flex; align-items: center; gap: 2px; padding: 2px 8px 6px; border-bottom: 1px solid var(--orca-border, #2d2d2d); }
+/* After a Fetch or Pull the counters light up instead of a toast. */
+.sync { border-radius: 5px; padding: 1px 4px; margin-right: -4px; }
+.sync.flash { animation: sync-flash 1.4s ease-out; }
+@keyframes sync-flash { 0%, 35% { background: color-mix(in srgb, var(--orca-primary, #86a8f5) 22%, transparent); color: var(--fg); } }
+.toolbar { display: flex; align-items: center; gap: 2px; padding: 0 6px 6px; flex: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
 .tb { width: 26px; height: 26px; border: 0; background: none; border-radius: 6px; display: grid; place-items: center;
-  color: var(--orca-muted-foreground, #8f8f8f); cursor: pointer; flex: none; }
-.tb:hover { background: var(--orca-accent, #2b2d31); color: var(--orca-foreground, #e4e4e4); }
+  color: var(--muted); cursor: pointer; flex: none;
+  transition: background-color var(--fast) ease, color var(--fast) ease; }
+.tb:hover { background: var(--hover); color: var(--fg); }
+.tb:active { background: var(--press); }
 .tb.on { color: var(--orca-primary, #86a8f5); }
 .tb.busy svg { animation: spin .9s linear infinite; }
-.tb-sep { width: 1px; height: 16px; background: var(--orca-border, #2d2d2d); margin: 0 4px; }
+.tb:disabled { cursor: progress; }
+.tb-sep { width: 1px; height: 14px; background: var(--line); margin: 0 4px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.notice { margin: 6px 10px; padding: 8px 10px; border-radius: var(--orca-radius, 7px); font-size: 12px;
+.notice { margin: 6px 10px; padding: 8px 10px; border-radius: var(--radius); font-size: 12px;
   background: color-mix(in srgb, var(--orca-destructive, #e5534b) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--orca-destructive, #e5534b) 45%, transparent); }
 .notice code { display: block; margin-top: 4px; font: 10.5px var(--orca-font-mono, monospace);
-  color: var(--orca-muted-foreground, #8f8f8f); white-space: pre-wrap; word-break: break-all; }
+  color: var(--muted); white-space: pre-wrap; word-break: break-all; }
 .notice[hidden] { display: none; }
 
-.list { flex: 1; overflow: auto; padding: 4px 0; outline: none; user-select: none; }
-.row { height: var(--row-h); display: flex; align-items: center; gap: 5px; white-space: nowrap; cursor: default;
-  padding-right: 10px; padding-left: calc(6px + var(--d, 0) * 16px); min-width: 0; }
-.row:hover { background: color-mix(in srgb, var(--orca-accent, #2b2d31) 60%, transparent); }
+/* Tree: Orca explorer rows. */
+.list { flex: 1; overflow: auto; padding: 4px 0; outline: none; user-select: none;
+  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 22%, transparent) transparent; }
+.row { height: var(--row-h); display: flex; align-items: center; gap: 4px; white-space: nowrap; cursor: default;
+  padding-right: 10px; padding-left: calc(6px + var(--d, 0) * 14px); min-width: 0;
+  transition: background-color var(--fast) ease; }
+.row:hover { background: var(--hover); }
 .row.sel { background: var(--sel-blur); }
 .list:focus .row.sel { background: var(--sel); }
 .row.drop { outline: 1px dashed var(--orca-primary); outline-offset: -1px; background: color-mix(in srgb, var(--orca-primary) 12%, transparent); }
-.chev { width: 14px; height: 14px; display: grid; place-items: center; color: var(--orca-muted-foreground, #8f8f8f); flex: none; transition: transform .12s; }
-.chev.open { transform: rotate(90deg); }
+.chev { width: 16px; height: 16px; display: grid; place-items: center; color: var(--muted); flex: none; }
+.chev svg { transition: transform var(--med) var(--ease); }
+.chev.open svg { transform: rotate(90deg); }
 .chev.none { visibility: hidden; }
-.ico { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--orca-muted-foreground, #8f8f8f); }
+.ico { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--muted); }
+.row.dir .ico { color: color-mix(in srgb, var(--fg) 70%, transparent); }
 .name { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
-.hint { color: var(--orca-muted-foreground, #8f8f8f); font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 0; }
-.count { color: var(--orca-muted-foreground, #8f8f8f); font-size: 11px; flex: none; }
+.hint { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 0; padding-left: 2px; }
+.count { color: var(--muted); font-size: 11.5px; flex: none; }
 .meta { margin-left: auto; display: flex; gap: 6px; font: 11px var(--orca-font-mono, monospace); flex: none; padding-left: 8px; }
 .meta .a { color: var(--st-add); } .meta .d { color: var(--st-del); }
-.st { width: 10px; text-align: center; font-weight: 700; }
+.st { width: 10px; text-align: center; font-weight: 600; }
 .row.g { font-weight: 600; margin-top: 2px; }
-.row.g .count { font-weight: 400; font-size: 12px; }
-.row.g .act { font: 500 10px var(--orca-font-mono, monospace); color: var(--orca-primary, #86a8f5); flex: none;
-  border: 1px solid color-mix(in srgb, var(--orca-primary, #86a8f5) 45%, transparent); border-radius: 999px; padding: 0 6px; }
-.row.g.empty .name { color: var(--orca-muted-foreground, #8f8f8f); font-weight: 500; }
+.row.g .count { font-weight: 400; }
+.row.g .act { font: 500 10px var(--orca-font-sans, sans-serif); color: var(--orca-primary, #86a8f5); flex: none; letter-spacing: .02em;
+  background: color-mix(in srgb, var(--orca-primary, #86a8f5) 14%, transparent); border-radius: 999px; padding: 1px 7px; }
+.row.g.empty .name { color: var(--muted); font-weight: 500; }
 .f-A { color: var(--st-a); } .f-M, .f-R { color: var(--st-m); }
 .f-D { color: var(--st-d); } .name.f-D { text-decoration: line-through; } .f-U { color: var(--st-u); }
-.empty-state { padding: 24px 16px; text-align: center; color: var(--orca-muted-foreground, #8f8f8f); font-size: 12px; }
+.empty-state { padding: 24px 16px; text-align: center; color: var(--muted); font-size: 12px; }
+/* Expanding and collapsing a folder or changelist. */
+.row.enter { animation: row-in var(--med) var(--ease) both; animation-delay: calc(var(--i, 0) * 12ms); }
+.row.leave { animation: row-out 110ms ease-in both; pointer-events: none; }
+@keyframes row-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes row-out { to { opacity: 0; transform: translateY(-3px); } }
 
-.menu { position: fixed; z-index: 50; min-width: min(200px, calc(100vw - 8px)); max-width: calc(100vw - 8px); background: var(--orca-popover, #232323);
-  color: var(--orca-popover-foreground, #e8e8e8); border: 1px solid var(--orca-border, #2d2d2d);
-  border-radius: 8px; padding: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.35); font-size: 12.5px; }
-.menu { outline: none; }
-.mi { height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 5px; cursor: default;
+/* Menus (panel/menu.ts): Orca's context menu. */
+.menu { position: fixed; z-index: 50; min-width: min(210px, calc(100vw - 8px)); max-width: calc(100vw - 8px);
+  background: var(--orca-popover, #232323); color: var(--orca-popover-foreground, #e8e8e8);
+  border: 1px solid var(--line); border-radius: 10px; padding: 4px; outline: none;
+  box-shadow: 0 12px 32px rgba(0,0,0,.38), 0 2px 6px rgba(0,0,0,.2); font-size: 13px;
+  transform-origin: top left; animation: menu-in var(--fast) var(--ease); }
+@keyframes menu-in { from { opacity: 0; transform: scale(.96); } }
+.mi { height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 6px; cursor: default;
   white-space: nowrap; position: relative; }
 .mi.hot:not(.dis), .mi.open { background: var(--orca-accent, #2b2d31); color: var(--orca-accent-foreground, #fff); }
 .mi.dis { opacity: .4; }
+.mi .mico { width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--muted); }
+.mi.hot:not(.dis) .mico, .mi.open .mico { color: inherit; }
+.mi.danger, .mi.danger .mico { color: var(--orca-destructive, #e5534b); }
+.mi.danger.hot:not(.dis) { background: color-mix(in srgb, var(--orca-destructive, #e5534b) 14%, transparent); color: var(--orca-destructive, #e5534b); }
+.mi[aria-checked="true"] .mico { color: var(--orca-primary, #86a8f5); }
 .mi .ml { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.mi .md { color: var(--orca-primary, #86a8f5); font: 10px var(--orca-font-mono, monospace); }
-.mi .mk { color: var(--orca-muted-foreground, #8f8f8f); font-size: 11.5px; padding-left: 14px; }
+.mi .md { color: var(--orca-primary, #86a8f5); font-size: 11px; }
+.mi .mk { color: var(--muted); font-size: 12px; padding-left: 16px; display: flex; align-items: center; }
 .menu.sub { display: none; }
 .mi.open > .menu.sub { display: block; }
-.msep { height: 1px; background: var(--orca-border, #2d2d2d); margin: 4px 2px; }
+.msep { height: 1px; background: var(--line); margin: 4px 6px; }
+
+/* Tooltips (panel/tooltip.ts): Orca's light pill. */
+.tip { position: fixed; z-index: 60; pointer-events: none; max-width: min(320px, calc(100vw - 8px));
+  background: var(--fg); color: var(--orca-background, #161616); border-radius: 7px; padding: 4px 9px;
+  font: 12px/1.35 var(--orca-font-sans, system-ui, sans-serif); white-space: pre-line; overflow-wrap: anywhere;
+  box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.tip[hidden] { display: none; }
+.tip.in { animation: tip-in 100ms ease-out; }
+.tip[data-side="above"].in { animation-name: tip-in-above; }
+@keyframes tip-in { from { opacity: 0; transform: translateY(-2px); } }
+@keyframes tip-in-above { from { opacity: 0; transform: translateY(2px); } }
 
 /* Tri-state checkbox (commit selection) */
-.cb { width: 13px; height: 13px; flex: none; position: relative; cursor: pointer; border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--orca-foreground, #e4e4e4) 35%, transparent); }
+.cb { width: 14px; height: 14px; flex: none; position: relative; cursor: pointer; border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--fg) 32%, transparent);
+  transition: background-color var(--fast) ease, border-color var(--fast) ease; }
 .cb:hover { border-color: var(--orca-primary, #86a8f5); }
 .cb.on, .cb.mixed { background: var(--orca-primary, #86a8f5); border-color: var(--orca-primary, #86a8f5); }
-.cb.on::after { content: ""; position: absolute; left: 3.5px; top: .5px; width: 3.5px; height: 7px; transform: rotate(45deg);
+.cb.on::after { content: ""; position: absolute; left: 4px; top: 1px; width: 3.5px; height: 7px; transform: rotate(45deg);
   border: solid var(--orca-primary-foreground, #111); border-width: 0 1.6px 1.6px 0; }
-.cb.mixed::after { content: ""; position: absolute; left: 2px; right: 2px; top: 5px; height: 1.6px; background: var(--orca-primary-foreground, #111); }
+.cb.mixed::after { content: ""; position: absolute; left: 2.5px; right: 2.5px; top: 5.5px; height: 1.6px; background: var(--orca-primary-foreground, #111); }
 
-/* Commit zone. Amend sits in .commit-top, Commit and Push in .btns; ✨ and ⚙ (#10) beside the textarea in .msgwrap. */
-.commit { border-top: 1px solid var(--orca-border, #2d2d2d); padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 7px;
-  background: var(--orca-background, #161616); flex: none; }
-.commit-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--orca-muted-foreground, #8f8f8f); }
-.msgwrap { display: flex; background: var(--orca-card, #1b1b1b); border: 1px solid var(--orca-input, #2d2d2d); border-radius: var(--orca-radius, 7px); }
-.msgwrap:focus-within { border-color: var(--orca-ring, #86a8f5); box-shadow: 0 0 0 2px color-mix(in srgb, var(--orca-ring, #86a8f5) 25%, transparent); }
-textarea.msg { flex: 1; min-width: 0; min-height: 64px; max-height: 40vh; resize: vertical; border: 0; background: none; outline: none;
-  color: var(--orca-foreground, #e4e4e4); padding: 8px; font: 12.5px/1.45 var(--orca-font-sans, system-ui, sans-serif);
-  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--orca-foreground, #e4e4e4) 25%, transparent) transparent; }
-/* ✨ / ⚙ column: beside the textarea, outside its scroll area, so it stays visible with long messages. */
-.msg-actions { display: flex; flex-direction: column; gap: 4px; padding: 5px 5px 5px 0; flex: none; align-self: flex-start; }
-.msg-btn { width: 24px; height: 24px; border: 0; border-radius: 6px; cursor: pointer; display: grid; place-items: center; }
-#spark { color: var(--ai); background: color-mix(in srgb, var(--ai) 14%, transparent); }
-#spark:hover { background: color-mix(in srgb, var(--ai) 26%, transparent); }
-#spark.busy svg { animation: spin 1s linear infinite; }
-#gear { color: var(--orca-foreground, #e4e4e4); background: color-mix(in srgb, var(--orca-foreground, #e4e4e4) 10%, transparent); }
-#gear:hover { background: color-mix(in srgb, var(--orca-foreground, #e4e4e4) 18%, transparent); }
-textarea.msg.gen { color: var(--orca-muted-foreground, #8f8f8f); }
+/* Commit zone, integrated (#14): no surface of its own, a message box like
+   Orca's Source Control "Mensaje", ✨ and ⚙ inside it, one Commit button whose
+   arrow opens Commit and Push… and Amend. */
+.commit { border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); padding: 8px 8px 10px; display: flex; flex-direction: column; gap: 6px; flex: none; }
+.msgwrap { position: relative; display: flex; background: color-mix(in srgb, var(--fg) 4%, transparent);
+  border: 1px solid var(--orca-input, var(--line)); border-radius: var(--radius);
+  transition: border-color var(--fast) ease, box-shadow var(--fast) ease; }
+.msgwrap:hover { border-color: color-mix(in srgb, var(--fg) 22%, transparent); }
+.msgwrap:focus-within { border-color: var(--orca-ring, #86a8f5); box-shadow: 0 0 0 2px color-mix(in srgb, var(--orca-ring, #86a8f5) 22%, transparent); }
+textarea.msg { flex: 1; min-width: 0; min-height: 60px; max-height: 40vh; resize: vertical; border: 0; background: none; outline: none;
+  color: var(--fg); padding: 7px 34px 7px 9px; font: 13px/1.45 var(--orca-font-sans, system-ui, sans-serif);
+  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 25%, transparent) transparent; }
+textarea.msg::placeholder { color: var(--muted); }
+textarea.msg.gen { color: var(--muted); }
+.msg-actions { position: absolute; top: 4px; right: 4px; display: flex; flex-direction: column; gap: 2px; }
+.msg-btn { width: 24px; height: 24px; border: 0; border-radius: 6px; cursor: pointer; display: grid; place-items: center;
+  background: none; color: var(--muted); transition: background-color var(--fast) ease, color var(--fast) ease; }
+.msg-btn:hover { background: var(--hover); color: var(--fg); }
+#spark { color: color-mix(in srgb, var(--ai) 75%, var(--muted)); }
+#spark:hover { color: var(--ai); background: color-mix(in srgb, var(--ai) 14%, transparent); }
+#spark.busy { color: var(--ai); }
+#spark.busy svg { animation: spin 1.2s linear infinite; }
+.counter { font-size: 11.5px; color: var(--muted); padding: 0 2px; }
 /* Orca draws a floating ⊞ button over the sidebar's bottom-right corner: keep buttons clear of it. */
-.btns { display: flex; gap: 6px; padding-right: var(--fab-clear); }
-.btn { height: 30px; border-radius: var(--orca-radius, 7px); border: 1px solid var(--orca-input, #2d2d2d); padding: 0 12px; cursor: pointer;
+.btns { display: flex; padding-right: var(--fab-clear); }
+.split { flex: 1; display: flex; min-width: 0; }
+.btn { height: 28px; border-radius: var(--radius); border: 1px solid var(--orca-input, var(--line)); padding: 0 12px; cursor: pointer;
   background: var(--orca-secondary, #2b2d31); color: var(--orca-secondary-foreground, #e4e4e4);
-  display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 500; }
-.btn:hover { filter: brightness(1.12); }
-.btn.primary { background: var(--orca-primary, #86a8f5); color: var(--orca-primary-foreground, #111); border-color: transparent; flex: 1; }
-.btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+  display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 500; font-size: 13px;
+  transition: filter var(--fast) ease, background-color var(--fast) ease; }
+.btn:hover { filter: brightness(1.1); }
+.btn:active { filter: brightness(.95); }
+.btn.primary { background: var(--orca-primary, #86a8f5); color: var(--orca-primary-foreground, #111); border-color: transparent; }
+.split .btn.primary:first-child { flex: 1; min-width: 0; border-radius: var(--radius) 0 0 var(--radius); }
+.split .btn.arrow { width: 28px; padding: 0; flex: none; border-radius: 0 var(--radius) var(--radius) 0;
+  border-left: 1px solid color-mix(in srgb, var(--orca-primary-foreground, #111) 22%, transparent); }
+.split .btn.arrow.on { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--orca-primary-foreground, #111) 45%, transparent); }
+.btn:disabled { opacity: .5; cursor: not-allowed; filter: none; }
 /* Progress while a commit or push runs: a spinner before the label. */
 .btn.busy::before { content: ""; width: 11px; height: 11px; border-radius: 50%; flex: none;
   border: 1.6px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
 .btn.busy:disabled { opacity: .75; cursor: progress; }
-.tb:disabled { cursor: progress; }
-.amend { display: flex; align-items: center; gap: 6px; cursor: pointer; flex: none; }
-.amend:hover .cb { border-color: var(--orca-primary, #86a8f5); }
 
-/* Dialogs (panel/dialog.ts) */
+/* Dialogs (panel/dialog.ts): Orca's dialog card. */
 .btn.danger { background: var(--orca-destructive, #e5534b); color: var(--orca-destructive-foreground, #fff); border-color: transparent; }
-dialog.dlg { border: 1px solid var(--orca-border, #2d2d2d); border-radius: 10px; padding: 0; width: min(380px, 92vw);
-  background: var(--orca-popover, #232323); color: var(--orca-popover-foreground, #e8e8e8); box-shadow: 0 20px 50px rgba(0,0,0,.45); }
-dialog.dlg::backdrop { background: rgba(0,0,0,.45); }
-dialog.dlg form { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
-dialog.dlg h3 { margin: 0; font-size: 14px; }
-dialog.dlg .body { font-size: 12.5px; color: var(--orca-muted-foreground, #8f8f8f); display: flex; flex-direction: column; gap: 8px; }
-dialog.dlg .msg { margin: 0; }
-dialog.dlg .paths { margin: 0; padding-left: 18px; max-height: 160px; overflow: auto; font: 11.5px var(--orca-font-mono, monospace);
-  color: var(--orca-foreground, #e4e4e4); word-break: break-all; }
-dialog.dlg .paths .more { list-style: none; color: var(--orca-muted-foreground, #8f8f8f); }
+.btn.ghost { background: none; border-color: var(--line); }
+.btn.ghost:hover { background: var(--hover); filter: none; }
+dialog.dlg { border: 1px solid var(--line); border-radius: 12px; padding: 0; width: min(400px, calc(100vw - 16px)); max-height: calc(100vh - 16px);
+  background: var(--orca-popover, #232323); color: var(--orca-popover-foreground, #e8e8e8);
+  box-shadow: 0 24px 60px rgba(0,0,0,.5), 0 4px 12px rgba(0,0,0,.2); }
+dialog.dlg[open] { animation: dlg-in 180ms var(--ease); }
+dialog.dlg::backdrop { background: rgba(0,0,0,.5); animation: fade-in 180ms ease-out; }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(6px) scale(.97); } }
+@keyframes fade-in { from { opacity: 0; } }
+dialog.dlg form { padding: 16px 16px 14px; display: flex; flex-direction: column; gap: 12px; }
+.dlg-h { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dlg-h h3 { margin: 0; font-size: 14.5px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dlg-ico { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; flex: none;
+  color: var(--orca-destructive, #e5534b); background: color-mix(in srgb, var(--orca-destructive, #e5534b) 14%, transparent); }
+.dlg-x { width: 24px; height: 24px; margin: -4px -6px 0 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer;
+  display: grid; place-items: center; flex: none; transition: background-color var(--fast) ease, color var(--fast) ease; }
+.dlg-x:hover { background: var(--hover); color: var(--fg); }
+dialog.dlg .body { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 10px; }
+dialog.dlg .msg { margin: 0; line-height: 1.5; }
+dialog.dlg .paths { margin: 0; padding: 6px 8px 6px 24px; max-height: 160px; overflow: auto; font: 11.5px/1.6 var(--orca-font-mono, monospace);
+  color: var(--fg); word-break: break-all; background: color-mix(in srgb, var(--fg) 4%, transparent); border: 1px solid var(--line); border-radius: 8px;
+  scrollbar-width: thin; }
+dialog.dlg .paths .more { list-style: none; color: var(--muted); }
 dialog.dlg .err { color: var(--orca-destructive, #e5534b); }
 dialog.dlg .err[hidden] { display: none; }
-dialog.dlg .foot { display: flex; justify-content: flex-end; gap: 8px; }
-dialog.dlg .foot .btn.primary { flex: none; }
-.fld { display: flex; flex-direction: column; gap: 4px; color: var(--orca-foreground, #e4e4e4); }
-.txt { background: var(--orca-card, #1b1b1b); color: var(--orca-foreground, #e4e4e4); border: 1px solid var(--orca-input, #3a3a3a);
-  border-radius: 6px; height: 30px; padding: 0 8px; font: inherit; outline: none; }
-.txt:focus { border-color: var(--orca-ring, var(--orca-primary, #86a8f5)); }
-textarea.txt { height: 56px; padding: 6px 8px; resize: vertical; }
-.chk { display: flex; align-items: center; gap: 8px; color: var(--orca-foreground, #e4e4e4); cursor: pointer; }
+dialog.dlg .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+dialog.dlg .foot .btn { flex: none; min-width: 84px; }
+.fld { display: flex; flex-direction: column; gap: 5px; color: var(--fg); font-size: 12.5px; font-weight: 500; }
+.txt { background: color-mix(in srgb, var(--fg) 4%, transparent); color: var(--fg); border: 1px solid var(--orca-input, var(--line));
+  border-radius: 7px; height: 32px; padding: 0 9px; font: 400 13px var(--orca-font-sans, system-ui, sans-serif); outline: none;
+  transition: border-color var(--fast) ease, box-shadow var(--fast) ease; }
+.txt:focus { border-color: var(--orca-ring, var(--orca-primary, #86a8f5)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--orca-ring, #86a8f5) 22%, transparent); }
+textarea.txt { height: 64px; padding: 7px 9px; resize: vertical; }
+select.txt { padding-right: 4px; }
+.chk { display: flex; align-items: center; gap: 8px; color: var(--fg); cursor: pointer; font-size: 13px; }
+.chk input { accent-color: var(--orca-primary, #86a8f5); width: 14px; height: 14px; margin: 0; }
 
 /* ⚙ commit instructions view (panel/settings-view.ts): a modal over the whole panel. */
 dialog.cfg { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
@@ -176,90 +250,73 @@ dialog.cfg form { height: 100%; display: flex; flex-direction: column; }
 .cfg-f { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px calc(12px + var(--fab-clear)) 10px 12px; border-top: 1px solid var(--orca-border, #2d2d2d); justify-content: flex-end; flex: none; }
 .cfg-f .btn.primary { flex: none; }
 
-.toast { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 40; background: var(--orca-popover, #232323);
-  border: 1px solid var(--orca-border, #2d2d2d); border-left: 3px solid var(--orca-primary, #86a8f5); border-radius: 7px;
-  padding: 8px 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.3); white-space: pre-wrap; word-break: break-word; }
-.toast[hidden] { display: none; }
-.toast.err { border-left-color: var(--orca-destructive, #e5534b); }
-.toast.ok { border-left-color: var(--st-add); }
-.toast .act { margin-top: 6px; }
-
-/* Diff view (panel/diff-view.ts): overlay over the whole panel */
-.diff { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; outline: none;
-  background: var(--orca-background, #161616); }
-.diff-h { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--orca-border, #2d2d2d); font-size: 12px; min-width: 0; }
-.diff-h .p { font-family: var(--orca-font-mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-.diff-h .meta { margin-left: 0; padding-left: 0; }
+/* Toasts (panel/toaster.ts): Orca's toast cards, stacked above the commit zone. */
+.toasts { position: fixed; left: 8px; right: 8px; bottom: 10px; z-index: 40; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 9px; padding: 10px 10px 10px 12px;
+  background: var(--orca-popover, #232323); color: var(--orca-popover-foreground, #e8e8e8);
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.32), 0 2px 6px rgba(0,0,0,.18);
+  font-size: 13px; line-height: 1.4; animation: toast-in 220ms var(--ease) both; }
+.toast.leave { animation: toast-out 160ms ease-in both; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(4px) scale(.98); } }
+.toast .t-ico { flex: none; margin-top: 1px; color: var(--orca-primary, #86a8f5); }
+.toast.ok .t-ico { color: var(--st-add); }
+.toast.err .t-ico { color: var(--orca-destructive, #e5534b); }
+.toast .t-body { flex: 1; min-width: 0; }
+.toast .t-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.toast .t-detail { margin-top: 3px; font: 11px/1.45 var(--orca-font-mono, monospace); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.toast .t-act { margin-top: -2px; }
+.toast .t-x { flex: none; width: 20px; height: 20px; margin: -2px -3px 0 0; border: 0; border-radius: 5px; background: none; cursor: pointer;
+  display: grid; place-items: center; color: var(--muted); opacity: 0; transition: opacity var(--fast) ease, background-color var(--fast) ease; }
+.toast:hover .t-x, .toast .t-x:focus-visible { opacity: 1; }
+.toast .t-x:hover { background: var(--hover); color: var(--fg); }
 .btn.sm { height: 24px; padding: 0 8px; font-size: 12px; flex: none; }
-.diff-b { flex: 1; overflow: auto; font: 12px/1.55 var(--orca-font-mono, monospace); padding: 6px 0; user-select: text; }
-.dl { display: flex; white-space: pre; padding-right: 12px; min-width: max-content; }
-.dl .n { width: 38px; text-align: right; padding-right: 8px; color: var(--orca-muted-foreground, #8f8f8f); opacity: .7; flex: none; user-select: none; }
-.dl.add { background: color-mix(in srgb, var(--st-add) 16%, transparent); }
-.dl.del { background: color-mix(in srgb, var(--st-del) 16%, transparent); }
-.dl.hunk { color: var(--orca-primary, #86a8f5); background: color-mix(in srgb, var(--orca-primary, #86a8f5) 8%, transparent); }
-.dl.note { color: var(--orca-muted-foreground, #8f8f8f); font-style: italic; }
-.diff-msg { padding: 24px 16px; text-align: center; color: var(--orca-muted-foreground, #8f8f8f); font: 12px var(--orca-font-sans, system-ui, sans-serif); }
-.diff-msg.err { color: var(--orca-destructive, #e5534b); }
-.diff-msg code { display: block; margin-top: 4px; font: 10.5px var(--orca-font-mono, monospace); color: var(--orca-muted-foreground, #8f8f8f); word-break: break-all; }
+
+@media (prefers-reduced-motion: reduce) {
+  .row, .tb, .cb, .btn, .msg-btn, .msgwrap, .chev svg { transition: none; }
+  .row.enter, .row.leave, .menu, .tip.in, .toast, .toast.leave, .sync.flash, dialog.dlg[open], dialog.dlg::backdrop { animation: none; }
+}
 </style>
 </head>
 <body>
   <div class="hdr">
     <div class="branch" id="branch-box">
-      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="4.5" cy="3.5" r="1.6"/><circle cx="4.5" cy="12.5" r="1.6"/><circle cx="11.5" cy="5" r="1.6"/><path d="M4.5 5.1v5.8M11.5 6.6c0 3.2-7 2.4-7 4.3"/></svg>
+      <span data-icon="git-branch" data-size="14"></span>
       <b id="branch">…</b>
       <span class="ws" id="ws"></span>
     </div>
     <div class="sync" id="sync"></div>
   </div>
   <div class="toolbar">
-    <button class="tb" id="refresh" title="Refresh">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M12.5 1.8v2.8H9.7"/></svg>
-    </button>
-    <button class="tb" id="fetch" title="Fetch (git fetch origin --prune)">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2v8M4.8 7l3.2 3.2L11.2 7"/><path d="M2.5 11.5v1.5h11v-1.5" stroke-dasharray="2 1.6"/></svg>
-    </button>
-    <button class="tb" id="pull" title="Pull (--ff-only)">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2v8M4.8 7l3.2 3.2L11.2 7"/><path d="M2.5 13.5h11"/></svg>
-    </button>
+    <button class="tb" id="refresh" title="Refresh" data-icon="refresh-cw"></button>
+    <button class="tb" id="fetch" title="Fetch (git fetch origin --prune)" data-icon="cloud-download"></button>
+    <button class="tb" id="pull" title="Pull (--ff-only)" data-icon="arrow-down-to-line"></button>
     <span class="tb-sep"></span>
-    <button class="tb" id="new-changelist" title="New Changelist…">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 3v10M3 8h10"/></svg>
-    </button>
-    <button class="tb" id="expand" title="Expandir todo">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4.5 6L8 2.5 11.5 6M4.5 10L8 13.5 11.5 10"/></svg>
-    </button>
-    <button class="tb" id="collapse" title="Colapsar todo">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4.5 2.5L8 6l3.5-3.5M4.5 13.5L8 10l3.5 3.5"/></svg>
-    </button>
-    <button class="tb" id="group" title="Agrupar por directorio">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.3 1.5H13c.7 0 1.2.5 1.2 1.2v6.1c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2z"/></svg>
-    </button>
+    <button class="tb" id="new-changelist" title="New Changelist…" data-icon="plus"></button>
+    <button class="tb" id="expand" title="Expandir todo" data-icon="chevrons-up-down"></button>
+    <button class="tb" id="collapse" title="Colapsar todo" data-icon="chevrons-down-up"></button>
+    <button class="tb" id="group" title="Agrupar por directorio" data-icon="folder-tree"></button>
   </div>
   <div class="notice" id="notice" hidden></div>
   <div class="list" id="list" tabindex="0"></div>
   <div class="commit" id="commit-zone">
-    <div class="commit-top">
-      <span id="counter"></span>
-      <label class="amend" id="amend-box" title="Enmendar el último commit (--amend --only). Mensaje vacío: conserva el anterior; sin archivos marcados: solo cambia el mensaje."><span class="cb" id="amend" role="checkbox" aria-checked="false"></span>Amend</label>
-    </div>
     <div class="msgwrap">
-      <textarea class="msg" id="msg" placeholder="Mensaje de commit  (Ctrl+Enter para Commit · Ctrl+Alt+G generar con IA)"></textarea>
+      <textarea class="msg" id="msg" placeholder="Mensaje de commit" aria-label="Mensaje de commit"
+        title="Ctrl+Enter: Commit · Ctrl+Alt+G: generar con IA"></textarea>
       <div class="msg-actions">
-        <button class="msg-btn" id="spark" title="Generar mensaje con IA (Ctrl+Alt+G) — usa lo escrito como pista">
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M6.5 1.5l1.2 3.3 3.3 1.2-3.3 1.2-1.2 3.3-1.2-3.3L2 6l3.3-1.2zM12 9l.7 1.8 1.8.7-1.8.7L12 14l-.7-1.8-1.8-.7 1.8-.7z"/></svg>
-        </button>
-        <button class="msg-btn" id="gear" title="Configurar instrucciones de commit">
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>
-        </button>
+        <button class="msg-btn" id="spark" title="Generar mensaje con IA (Ctrl+Alt+G)" data-icon="sparkles" data-size="14"></button>
+        <button class="msg-btn" id="gear" title="Instrucciones de commit" data-icon="settings-2" data-size="14"></button>
       </div>
     </div>
+    <span class="counter" id="counter"></span>
     <div class="btns">
-      <button class="btn primary" id="btn-commit">Commit</button>
-      <button class="btn" id="btn-push" title="Commit y luego push (crea el upstream si no existe; nunca fuerza)">Commit and Push…</button>
+      <div class="split">
+        <button class="btn primary" id="btn-commit">Commit</button>
+        <button class="btn primary arrow" id="btn-more" title="Commit and Push… (crea el upstream si no existe; nunca fuerza) · Amend" aria-haspopup="menu" data-icon="chevron-down"></button>
+      </div>
     </div>
   </div>
-  <div class="toast" id="toast" hidden></div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
   <script type="module" src="./app.ts"></script>
 </body>
 </html>

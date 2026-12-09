@@ -16,7 +16,8 @@ export type PanelBridge = {
   request: <T>(name: string, input?: RequestInput, options?: { timeoutMs?: number }) => Promise<T>
   /** Workspace the panel shows, added to every request. */
   wsInput: () => { workspaceId?: string }
-  toast: (text: string, kind?: ToastKind, action?: ToastAction) => void
+  /** A toast; one with the `key` of a shown toast replaces it ("Generando…" → "Mensaje generado"). */
+  toast: (text: string, kind?: ToastKind, action?: ToastAction, key?: string) => void
   /** Reads the status again and redraws the tree. */
   refresh: () => Promise<void>
 }

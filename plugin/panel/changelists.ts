@@ -24,7 +24,6 @@ export function changelistActions(deps: ChangelistDeps) {
   }
   const nameOf = (id: string) => deps.snapshot()?.changelists.find((c) => c.id === id)?.name ?? id
   const files = (n: number) => plural(n, 'archivo')
-  const moved = (n: number, to: string) => `${files(n)} movido${n === 1 ? '' : 's'} a «${nameOf(to)}».`
 
   /** New Changelist…, optionally moving `paths` into it (Move → Nueva changelist…). */
   async function create(paths: string[] = []): Promise<void> {
@@ -44,10 +43,8 @@ export function changelistActions(deps: ChangelistDeps) {
         if (!res.ok) return res.error
       }
     })
-    if (done) {
-      deps.toast(`Changelist «${String(done.name).trim()}» creada.`, 'ok')
-      await deps.refresh()
-    }
+    // The new changelist shows in the tree: no toast for it.
+    if (done) await deps.refresh()
   }
 
   /** Edit Changelist… (F2): name, description, make active. */
@@ -66,15 +63,12 @@ export function changelistActions(deps: ChangelistDeps) {
         if (!res.ok) return res.error
       }
     })
-    if (done) {
-      deps.toast(`Changelist «${String(done.name).trim()}» actualizada.`, 'ok')
-      await deps.refresh()
-    }
+    if (done) await deps.refresh()
   }
 
   async function setActive(id: string): Promise<void> {
     const res = await call('changelist.setActive', { id })
-    deps.toast(res.ok ? `«${nameOf(id)}» es ahora la changelist activa.` : res.error, res.ok ? 'ok' : 'err')
+    if (!res.ok) deps.toast(res.error, 'err')
     await deps.refresh()
   }
 
@@ -93,14 +87,14 @@ export function changelistActions(deps: ChangelistDeps) {
     })
     if (!ok) return
     const res = await call('changelist.delete', { id })
-    deps.toast(res.ok ? `Changelist «${nameOf(id)}» eliminada.` : res.error, res.ok ? 'ok' : 'err')
+    if (!res.ok) deps.toast(res.error, 'err')
     await deps.refresh()
   }
 
   async function move(paths: string[], to: string): Promise<void> {
     if (!paths.length) return
     const res = await call('moveFiles', { paths, to })
-    deps.toast(res.ok ? moved(paths.length, to) : res.error, res.ok ? 'ok' : 'err')
+    if (!res.ok) deps.toast(res.error, 'err')
     await deps.refresh()
   }
 
@@ -135,7 +129,6 @@ export function changelistActions(deps: ChangelistDeps) {
         if (v.to === NEW) { toNew = true; return }
         const res = await call('moveFiles', { paths, to: v.to })
         if (!res.ok) return res.error
-        deps.toast(moved(paths.length, String(v.to)), 'ok')
       }
     })
     if (toNew) await create(paths)
