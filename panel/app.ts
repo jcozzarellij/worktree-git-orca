@@ -254,8 +254,12 @@ async function refresh(): Promise<void> {
       if ((version !== state.selectionVersion || writes.pending() > 0) && state.snapshot && sameWorkspace) {
         snap.checked = state.snapshot.checked
       }
+      // Same status as on screen (most polls): keep the rows, so a double-click
+      // in progress is not lost to a re-render.
+      const unchanged = JSON.stringify(snap) === JSON.stringify(state.snapshot)
       state.snapshot = snap
       showNotice(null)
+      if (unchanged) return
     } else {
       // Do not leave another workspace's files on screen under the notice.
       state.snapshot = null
@@ -363,8 +367,18 @@ els.list.addEventListener('click', (e) => {
   state.sel = r
     ? clickSelect(state.sel, state.rows, r.key, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })
     : emptySelection()
-  render()
+  paintSelection()
 })
+
+/**
+ * Marks the selected rows in place. A click must not re-render the tree: the
+ * row under the pointer would be a new element and the double-click (diff,
+ * expand/collapse) would never fire.
+ */
+function paintSelection(): void {
+  const selected = new Set(state.sel.keys)
+  els.list.querySelectorAll<HTMLElement>('.row').forEach((n) => n.classList.toggle('sel', selected.has(n.dataset.key ?? '')))
+}
 
 els.list.addEventListener('dblclick', (e) => {
   const r = rowOf((e.target as HTMLElement).closest<HTMLElement>('.row')?.dataset.key)
