@@ -76,11 +76,45 @@ svg { display: block; }
 .menu { position: fixed; z-index: 50; min-width: 200px; background: var(--orca-popover, #232323);
   color: var(--orca-popover-foreground, #e8e8e8); border: 1px solid var(--orca-border, #2d2d2d);
   border-radius: 8px; padding: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.35); font-size: 12.5px; }
-.menu[hidden] { display: none; }
-.mi { height: 26px; display: flex; align-items: center; padding: 0 8px; border-radius: 5px; cursor: default; white-space: nowrap; }
-.mi:hover:not(.dis) { background: var(--orca-accent, #2b2d31); color: var(--orca-accent-foreground, #fff); }
+.menu { outline: none; }
+.mi { height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 5px; cursor: default;
+  white-space: nowrap; position: relative; }
+.mi.hot:not(.dis), .mi.open { background: var(--orca-accent, #2b2d31); color: var(--orca-accent-foreground, #fff); }
 .mi.dis { opacity: .4; }
+.mi .ml { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.mi .md { color: var(--orca-primary, #86a8f5); font: 10px var(--orca-font-mono, monospace); }
+.mi .mk { color: var(--orca-muted-foreground, #8f8f8f); font-size: 11.5px; padding-left: 14px; }
+.menu.sub { position: absolute; display: none; }
+.mi.open > .menu.sub { display: block; }
 .msep { height: 1px; background: var(--orca-border, #2d2d2d); margin: 4px 2px; }
+
+/* Dialogs (panel/dialog.ts) */
+.btn { height: 28px; border-radius: var(--orca-radius, 6px); border: 1px solid var(--orca-input, #3a3a3a);
+  background: var(--orca-secondary, #2b2b2b); color: var(--orca-secondary-foreground, #e4e4e4); padding: 0 12px;
+  cursor: pointer; font-weight: 500; }
+.btn:hover { filter: brightness(1.12); }
+.btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+.btn.primary { background: var(--orca-primary, #86a8f5); color: var(--orca-primary-foreground, #111); border-color: transparent; }
+.btn.danger { background: var(--orca-destructive, #e5534b); color: var(--orca-destructive-foreground, #fff); border-color: transparent; }
+dialog.dlg { border: 1px solid var(--orca-border, #2d2d2d); border-radius: 10px; padding: 0; width: min(380px, 92vw);
+  background: var(--orca-popover, #232323); color: var(--orca-popover-foreground, #e8e8e8); box-shadow: 0 20px 50px rgba(0,0,0,.45); }
+dialog.dlg::backdrop { background: rgba(0,0,0,.45); }
+dialog.dlg form { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+dialog.dlg h3 { margin: 0; font-size: 14px; }
+dialog.dlg .body { font-size: 12.5px; color: var(--orca-muted-foreground, #8f8f8f); display: flex; flex-direction: column; gap: 8px; }
+dialog.dlg .msg { margin: 0; }
+dialog.dlg .paths { margin: 0; padding-left: 18px; max-height: 160px; overflow: auto; font: 11.5px var(--orca-font-mono, monospace);
+  color: var(--orca-foreground, #e4e4e4); word-break: break-all; }
+dialog.dlg .paths .more { list-style: none; color: var(--orca-muted-foreground, #8f8f8f); }
+dialog.dlg .err { color: var(--orca-destructive, #e5534b); }
+dialog.dlg .err[hidden] { display: none; }
+dialog.dlg .foot { display: flex; justify-content: flex-end; gap: 8px; }
+.fld { display: flex; flex-direction: column; gap: 4px; color: var(--orca-foreground, #e4e4e4); }
+.txt { background: var(--orca-card, #1b1b1b); color: var(--orca-foreground, #e4e4e4); border: 1px solid var(--orca-input, #3a3a3a);
+  border-radius: 6px; height: 30px; padding: 0 8px; font: inherit; outline: none; }
+.txt:focus { border-color: var(--orca-ring, var(--orca-primary, #86a8f5)); }
+textarea.txt { height: 56px; padding: 6px 8px; resize: vertical; }
+.chk { display: flex; align-items: center; gap: 8px; color: var(--orca-foreground, #e4e4e4); cursor: pointer; }
 
 .toast { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 40; background: var(--orca-popover, #232323);
   border: 1px solid var(--orca-border, #2d2d2d); border-left: 3px solid var(--orca-primary, #86a8f5); border-radius: 7px;
@@ -102,6 +136,9 @@ svg { display: block; }
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M12.5 1.8v2.8H9.7"/></svg>
     </button>
     <span class="tb-sep"></span>
+    <button class="tb" id="new-changelist" title="New Changelist…">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 3v10M3 8h10"/></svg>
+    </button>
     <button class="tb" id="expand" title="Expandir todo">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4.5 6L8 2.5 11.5 6M4.5 10L8 13.5 11.5 10"/></svg>
     </button>
@@ -114,7 +151,6 @@ svg { display: block; }
   </div>
   <div class="notice" id="notice" hidden></div>
   <div class="list" id="list" tabindex="0"></div>
-  <div class="menu" id="menu" hidden></div>
   <div class="toast" id="toast" hidden></div>
   <script type="module" src="./app.ts"></script>
 </body>

@@ -13,7 +13,7 @@ const disk = (repo: Repo) => JSON.parse(readFileSync(stateFile(repo), 'utf8'))
 /** Runs requests against a worker focused on `repo`; asserts no host refusals. */
 async function session(repo: Repo) {
   const { worker } = await mountOn(repo.dir)
-  const call = async (name: string, input: Record<string, unknown> = {}): Promise<any> => worker.request(name, input)
+  const call = async (name: string, input: Record<string, unknown> = {}): Promise<any> => worker.request(name, input as any)
   return {
     call,
     status: () => call('status'),
