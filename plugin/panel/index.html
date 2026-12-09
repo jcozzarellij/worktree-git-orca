@@ -154,6 +154,25 @@ dialog.dlg .foot .btn.primary { flex: none; }
 textarea.txt { height: 56px; padding: 6px 8px; resize: vertical; }
 .chk { display: flex; align-items: center; gap: 8px; color: var(--orca-foreground, #e4e4e4); cursor: pointer; }
 
+/* ⚙ commit instructions view (panel/settings-view.ts): a modal over the whole panel. */
+dialog.cfg { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  background: var(--orca-background, #161616); color: var(--orca-foreground, #e4e4e4); }
+dialog.cfg::backdrop { background: transparent; }
+dialog.cfg form { height: 100%; display: flex; flex-direction: column; }
+.cfg-h { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--orca-border, #2d2d2d); flex: none; }
+.cfg-t { flex: 1; font-weight: 600; font-size: 12.5px; }
+.cfg-b { flex: 1; min-height: 0; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; font-size: 12.5px; }
+.cfg-b .row3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; }
+.cfg-b .fld.grow { flex: 1; min-height: 220px; }
+.cfg-b .fld.grow textarea { flex: 1; height: auto; min-height: 200px; resize: none; font: 11.5px/1.5 var(--orca-font-mono, monospace); }
+.cfg-b .help, .cfg-b .src { color: var(--orca-muted-foreground, #8f8f8f); font-size: 11.5px; line-height: 1.5; }
+.cfg-b code { font-family: var(--orca-font-mono, monospace); color: var(--orca-foreground, #e4e4e4); }
+.cfg-b .err { color: var(--orca-destructive, #e5534b); }
+.cfg-b .note { color: var(--orca-muted-foreground, #8f8f8f); }
+.cfg-b .err[hidden], .cfg-b .note[hidden] { display: none; }
+.cfg-f { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--orca-border, #2d2d2d); justify-content: flex-end; flex: none; }
+.cfg-f .btn.primary { flex: none; }
+
 .toast { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 40; background: var(--orca-popover, #232323);
   border: 1px solid var(--orca-border, #2d2d2d); border-left: 3px solid var(--orca-primary, #86a8f5); border-radius: 7px;
   padding: 8px 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.3); white-space: pre-wrap; word-break: break-word; }
