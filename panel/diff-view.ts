@@ -4,12 +4,9 @@
 // While open it owns the keyboard: keys do not reach the tree's shortcuts,
 // and Esc closes it. Styles live in index.html (.diff*).
 import type { DiffLine, DiffResult, Failure, OpenDifftoolResult } from '../src/shared/protocol.ts'
+import { failureText, type PanelBridge } from './bridge.ts'
 
-export type DiffViewDeps = {
-  request: <T>(name: string, input?: Record<string, unknown>) => Promise<T>
-  /** Workspace the panel shows, added to every request. */
-  wsInput: () => Record<string, unknown>
-  toast: (text: string, kind?: '' | 'ok' | 'err') => void
+export type DiffViewDeps = Pick<PanelBridge, 'request' | 'wsInput' | 'toast'> & {
   /** Called after the view closes: give the focus back to the tree. */
   onClose: () => void
 }
@@ -31,7 +28,6 @@ function button(cls: string, label: string, title: string, run: () => void): HTM
   return b
 }
 
-const failureText = (err: any) => `El worker no respondió (${err?.code ?? 'error'}): ${err?.message ?? err}`
 
 const PREFIX = { add: '+', del: '-', ctx: ' ', hunk: '', note: '' } as const
 

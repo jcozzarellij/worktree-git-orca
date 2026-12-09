@@ -25,6 +25,8 @@ export type ChangesAction =
   | { type: 'setActive'; id: string }
   | { type: 'deleteChangelist'; id: string }
   | { type: 'moveFiles'; paths: string[]; to: string }
+  /** Move to Another Changelist… from the keyboard: the dialog to pick the target. */
+  | { type: 'moveDialog'; paths: string[] }
   | { type: 'copyPath'; paths: string[]; absolute: boolean }
   | { type: 'showDiff'; path: string }
   | { type: 'commitFiles'; paths: string[] }
@@ -111,6 +113,8 @@ export function changesMenu(sel: Selection, input: TreeInput): Item[] {
       label: 'Move to Another Changelist…',
       shortcut: 'Alt+Mayús+M',
       enabled: canMove,
+      // The mouse picks the target in the submenu; the shortcut opens a dialog.
+      action: act('moveDialog', sel.tracked.map((f) => f.path)),
       submenu: canMove ? moveTargets(sel, input) : undefined
     },
     item('Show Diff', sel.files.length ? { type: 'showDiff', path: sel.files[0].path } : undefined, { shortcut: 'Ctrl+D' }),
@@ -147,3 +151,22 @@ export function actionForShortcut<A>(entries: MenuEntry<A>[], shortcut: string):
   }
   return undefined
 }
+
+/** The parts of a key press that pick a shortcut (a KeyboardEvent fits). */
+export type KeyPress = { key: string; code: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }
+
+/**
+ * The menu shortcut label (as `changesMenu` shows it) a key press stands for,
+ * or null. Letter keys go by physical key (`code`), so layouts do not matter;
+ * Cmd counts as Ctrl.
+ */
+export function shortcutOf(e: KeyPress): string | null {
+  const ctrl = e.ctrlKey || e.metaKey
+  const mods = [ctrl ? 'Ctrl' : '', e.altKey ? 'Alt' : '', e.shiftKey ? 'Mayús' : ''].filter(Boolean).join('+')
+  const name = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : e.key === 'Delete' ? 'Supr' : e.key
+  const label = mods ? `${mods}+${name}` : name
+  return SHORTCUTS.has(label) ? label : null
+}
+
+/** Every shortcut a menu entry shows. */
+const SHORTCUTS = new Set(['F2', 'F4', 'Supr', 'Ctrl+D', 'Ctrl+Alt+Z', 'Ctrl+Alt+A', 'Alt+Mayús+M'])

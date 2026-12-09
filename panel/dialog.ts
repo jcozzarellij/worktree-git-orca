@@ -167,8 +167,8 @@ export function openDialog(spec: DialogSpec): Promise<DialogValues | null> {
         }
         result = values
         dlg.close('ok')
-      } catch (err: any) {
-        error.textContent = String(err?.message ?? err)
+      } catch (err) {
+        error.textContent = typeof err === 'object' && err !== null && 'message' in err ? String(err.message) : String(err)
         error.hidden = false
       } finally {
         busy = false

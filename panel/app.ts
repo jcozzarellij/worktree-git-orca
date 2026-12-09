@@ -3,24 +3,25 @@
 // (pure, tested); this file only renders it and handles input. Rendering builds
 // DOM nodes (no innerHTML with paths). console.warn lines reach
 // `orca plugin logs` (console.log does not).
-import type {
-  BranchStatus, CommitInput, CommitResult, GenerateMessageInput, GenerateMessageResult, LastCommitMessageResult, RemoteResult,
-  SetCheckedResult, StatusResult, StatusSnapshot
-} from '../src/shared/protocol.ts'
-import { actionForShortcut, changesMenu, selectionOf, type ChangesAction, type MenuEntry, type Selection } from '../src/shared/context-menu.ts'
-import { amendOff, amendOn, type AmendDraft } from '../src/shared/amend.ts'
+import type { BranchStatus, SetCheckedResult, StatusResult, StatusSnapshot } from '../src/shared/protocol.ts'
+import { changesMenu, selectionOf, type ChangesAction } from '../src/shared/context-menu.ts'
 import { absolutePath } from '../src/shared/paths.ts'
 import { checkState, checkedCount, setChecked, toggledValue } from '../src/shared/selection.ts'
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
 import { clickSelect, emptySelection, navigate, pruneSelection, type Arrow } from '../src/shared/tree-selection.ts'
 import { canDrag, dragStart, dropTarget } from '../src/shared/drag.ts'
+import { failureText, request, type PanelBridge, type ToastKind } from './bridge.ts'
 import { changelistActions } from './changelists.ts'
+import { commitZone } from './commit-zone.ts'
 import { isDialogOpen } from './dialog.ts'
 import { diffView } from './diff-view.ts'
 import { fileActions } from './file-actions.ts'
-import { closeMenu, isMenuOpen, openMenu, type MenuItem } from './menu.ts'
+import { closeMenu, isMenuOpen } from './menu.ts'
 import { reportPresence } from './presence.ts'
+import { remoteSync } from './remote-sync.ts'
 import { settingsView } from './settings-view.ts'
+import { wireShortcuts } from './shortcuts.ts'
+import { activity, writeQueue } from './work.ts'
 
 const POLL_MS = 3000
 const VIEW_KEY = 'changes.view.v1'
@@ -40,14 +41,6 @@ const els = {
   toast: $<HTMLDivElement>('toast'),
   commitZone: $<HTMLDivElement>('commit-zone'),
   counter: $<HTMLSpanElement>('counter'),
-  msg: $<HTMLTextAreaElement>('msg'),
-  commit: $<HTMLButtonElement>('btn-commit'),
-  commitPush: $<HTMLButtonElement>('btn-push'),
-  amendBox: $<HTMLLabelElement>('amend-box'),
-  amend: $<HTMLSpanElement>('amend'),
-  fetch: $<HTMLButtonElement>('fetch'),
-  pull: $<HTMLButtonElement>('pull'),
-  spark: $<HTMLButtonElement>('spark'),
   gear: $<HTMLButtonElement>('gear')
 }
 
@@ -81,12 +74,7 @@ const state = {
   dragging: null as string[] | null,
   inFlight: false,
   /** Bumped on every local checkbox change: a status read before it must not undo it. */
-  selectionVersion: 0,
-  /** 'commit' or 'push' (Commit and Push) while a commit request runs. */
-  committing: null as null | 'commit' | 'push',
-  amend: false,
-  /** Remote operation running from the toolbar (Fetch or Pull). */
-  syncing: null as null | 'fetch' | 'pull'
+  selectionVersion: 0
 }
 
 // ── Icons (static markup only) ──
@@ -211,23 +199,6 @@ function renderCounter(): void {
   const snap = state.snapshot
   const n = snap ? checkedCount(snap.files, snap.checked) : { checked: 0, total: 0 }
   els.counter.textContent = `${n.checked} de ${n.total} archivo${n.total === 1 ? '' : 's'} marcado${n.total === 1 ? '' : 's'} para commit`
-  renderCommitActions()
-}
-
-/** Amend checkbox, commit buttons and toolbar Fetch/Pull, with their progress state. */
-function renderCommitActions(): void {
-  els.amend.className = 'cb' + (state.amend ? ' on' : '')
-  els.amend.setAttribute('aria-checked', String(state.amend))
-  els.commit.textContent = state.amend ? 'Amend Commit' : 'Commit'
-  els.commitPush.textContent = state.amend ? 'Amend and Push…' : 'Commit and Push…'
-  els.commit.disabled = els.commitPush.disabled = state.committing !== null
-  els.commit.classList.toggle('busy', state.committing === 'commit')
-  els.commitPush.classList.toggle('busy', state.committing === 'push')
-  // A push from Commit and Push and a Pull/Fetch must not overlap.
-  const remoteBusy = state.syncing !== null || state.committing === 'push'
-  els.fetch.disabled = els.pull.disabled = remoteBusy
-  els.fetch.classList.toggle('busy', state.syncing === 'fetch')
-  els.pull.classList.toggle('busy', state.syncing === 'pull')
 }
 
 function renderHeader(snap: StatusSnapshot | null): void {
@@ -251,7 +222,7 @@ function showNotice(message: string | null, command?: string): void {
 }
 
 let toastTimer: number | undefined
-function toast(text: string, kind: '' | 'ok' | 'err' = ''): void {
+function toast(text: string, kind: ToastKind = ''): void {
   els.toast.textContent = text
   els.toast.className = 'toast' + (kind ? ` ${kind}` : '')
   // Above the commit zone, never over the message box.
@@ -263,12 +234,7 @@ function toast(text: string, kind: '' | 'ok' | 'err' = ''): void {
 
 // ── Data ──
 
-/** Typed plugin.request: the worker's handlers answer with the shapes in protocol.ts. */
-async function request<T>(name: string, input: Record<string, unknown> = {}): Promise<T> {
-  return (await orca.plugin.request(name, input as any)) as T
-}
-
-const wsInput = () => (state.workspaceId ? { workspaceId: state.workspaceId } : {})
+const wsInput = (): { workspaceId?: string } => (state.workspaceId ? { workspaceId: state.workspaceId } : {})
 
 let rerun = false
 async function refresh(): Promise<void> {
@@ -285,7 +251,7 @@ async function refresh(): Promise<void> {
       // A checkbox clicked while this status was read, or not saved yet: keep
       // the local selection; the save refreshes again when it is done.
       const sameWorkspace = state.snapshot?.workspace.id === snap.workspace.id
-      if ((version !== state.selectionVersion || pendingWrites > 0) && state.snapshot && sameWorkspace) {
+      if ((version !== state.selectionVersion || writes.pending() > 0) && state.snapshot && sameWorkspace) {
         snap.checked = state.snapshot.checked
       }
       state.snapshot = snap
@@ -297,10 +263,10 @@ async function refresh(): Promise<void> {
     }
     renderHeader(state.snapshot)
     render()
-  } catch (err: any) {
+  } catch (err) {
     // Bridge failures (timeout, worker crashed): show them, keep the last tree.
-    showNotice(`El worker no respondió (${err?.code ?? 'error'}): ${err?.message ?? err}`)
-    console.warn('[changes] status request failed ' + JSON.stringify({ code: err?.code, message: err?.message }))
+    showNotice(failureText(err))
+    console.warn('[changes] status request failed: ' + failureText(err))
   } finally {
     state.inFlight = false
     els.refresh.classList.remove('busy')
@@ -308,23 +274,10 @@ async function refresh(): Promise<void> {
   }
 }
 
-// ── Commit selection and commit ──
+// ── Commit selection ──
 
-/** Writes run one after another, in click order; a status read meanwhile keeps the local selection. */
-let pendingWrites = 0
-let writeQueue: Promise<unknown> = Promise.resolve()
-function enqueueWrite<T>(run: () => Promise<T>): Promise<T> {
-  pendingWrites++
-  const next = writeQueue.then(run).finally(() => {
-    pendingWrites--
-  })
-  writeQueue = next.catch(() => undefined)
-  return next
-}
-
-function failureText(err: any): string {
-  return `El worker no respondió (${err?.code ?? 'error'}): ${err?.message ?? err}`
-}
+const writes = writeQueue()
+const bridge: PanelBridge = { request, wsInput, toast, refresh }
 
 /** Clicking a row's checkbox: checks everything under it unless all of it is checked. */
 function toggleCheck(r: Row): void {
@@ -345,13 +298,13 @@ function writeChecked(changes: [paths: string[], value: boolean][]): void {
   for (const [paths, value] of changes) {
     if (!paths.length) continue
     const input = { ...wsInput(), paths, checked: value }
-    void enqueueWrite(() => request<SetCheckedResult>('setChecked', input))
+    void writes.enqueue(() => request<SetCheckedResult>('setChecked', input))
       .then((res) => {
         if (!res.ok) toast(res.error, 'err')
       })
       .catch((err) => toast(failureText(err), 'err'))
       .finally(() => {
-        if (!pendingWrites) void refresh()
+        if (!writes.pending()) void refresh()
       })
   }
 }
@@ -362,7 +315,7 @@ function commitFiles(paths: string[]): void {
   if (!snap) return
   const keep = new Set(paths)
   writeChecked([[snap.checked.filter((p) => !keep.has(p)), false], [paths, true]])
-  els.msg.focus()
+  commits.focusMessage()
 }
 
 /** Shows the branch a write returned right away, before the next status. */
@@ -372,193 +325,13 @@ function applyBranch(branch: BranchStatus): void {
   renderHeader(state.snapshot)
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+// ── Commit zone, Fetch/Pull, settings ──
 
-async function commit(push = false): Promise<void> {
-  if (state.committing || (push && state.syncing)) return
-  if (generationId) {
-    toast('Espera a que termine la generación del mensaje (o cancélala con ✨).', 'err')
-    return
-  }
-  state.committing = push ? 'push' : 'commit'
-  renderCommitActions()
-  const input: CommitInput = { ...wsInput(), message: els.msg.value, amend: state.amend, push }
-  try {
-    const res = await enqueueWrite(() => request<CommitResult>('commit', input))
-    if (res.ok) {
-      els.msg.value = ''
-      setAmend(false)
-      applyBranch(res.branch)
-      const what = input.amend ? 'enmendado' : 'creado'
-      const files = res.files.length ? ` con ${plural(res.files.length, 'archivo')}` : ''
-      const pushed = push ? ` y subido a ${res.branch.upstream ?? 'origin'}` : ''
-      toast(`Commit ${res.hash} ${what}${files}${pushed}.`, 'ok')
-    } else {
-      toast(res.command ? `${res.error}\n${res.command}` : res.error, 'err')
-      if (!input.message.trim() && !input.amend) els.msg.focus()
-    }
-  } catch (err) {
-    toast(failureText(err), 'err')
-  } finally {
-    state.committing = null
-    renderCommitActions()
-    void refresh()
-  }
-}
-
-/** Fetch / Pull from the toolbar: progress on the button, ↑/↓ updated after. */
-async function sync(kind: 'fetch' | 'pull'): Promise<void> {
-  if (state.syncing || state.committing === 'push') return
-  state.syncing = kind
-  renderCommitActions()
-  try {
-    // Pull changes the working tree: queue it behind pending checkbox writes.
-    const run = () => request<RemoteResult>(kind, wsInput())
-    const res = kind === 'pull' ? await enqueueWrite(run) : await run()
-    if (res.ok) {
-      applyBranch(res.branch)
-      const { behind, upstream } = res.branch
-      if (kind === 'fetch') {
-        toast(upstream ? `Fetch: ${behind ? `${plural(behind, 'commit')} por bajar de ${upstream}` : `al día con ${upstream}`}.` : 'Fetch hecho (la rama no tiene upstream).', 'ok')
-      } else {
-        toast(upstream ? `Pull: al día con ${upstream}.` : 'Pull hecho.', 'ok')
-      }
-    } else {
-      toast(res.command ? `${res.error}\n${res.command}` : res.error, 'err')
-    }
-  } catch (err) {
-    toast(failureText(err), 'err')
-  } finally {
-    state.syncing = null
-    renderCommitActions()
-    void refresh()
-  }
-}
-
-// ── AI commit message (✨) ──
-
-/** claude can take a while: the request may wait up to the bridge's maximum. */
-const GENERATE_TIMEOUT_MS = 120_000
-let generationId: string | null = null
-let generationSeq = 0
-
-function setGenerating(on: boolean): void {
-  els.spark.classList.toggle('busy', on)
-  els.spark.title = on
-    ? 'Generando… clic para cancelar'
-    : 'Generar mensaje con IA (Ctrl+Alt+G) — usa lo escrito como pista'
-  els.msg.classList.toggle('gen', on)
-  els.msg.readOnly = on
-}
-
-/** Replaces the box's text as one edit, so Ctrl+Z brings the previous text back. */
-function replaceMessage(text: string): void {
-  els.msg.focus()
-  els.msg.select()
-  if (!document.execCommand('insertText', false, text)) els.msg.value = text
-}
-
-/** ✨ / Ctrl+Alt+G: generates the message from the commit selection; a second press cancels. */
-async function generateMessage(): Promise<void> {
-  if (generationId) {
-    const id = generationId
-    try {
-      await request('cancelGenerate', { id })
-    } catch (err) {
-      toast(failureText(err), 'err')
-    }
-    return
-  }
-  if (state.snapshot && !state.snapshot.checked.length) {
-    toast('Marca al menos un archivo para generar el mensaje de commit.', 'err')
-    return
-  }
-  const id = `panel-${Date.now()}-${++generationSeq}`
-  generationId = id
-  const hint = els.msg.value.trim()
-  setGenerating(true)
-  try {
-    // Checkbox writes still queued must land first: the worker reads the saved selection.
-    await writeQueue
-    const input: GenerateMessageInput = { ...wsInput(), hint, id }
-    const res = (await orca.plugin.request('generateMessage', input as any, { timeoutMs: GENERATE_TIMEOUT_MS })) as GenerateMessageResult
-    setGenerating(false)
-    if (res.ok) {
-      replaceMessage(res.message)
-      toast(`Mensaje generado${hint ? ' usando tu pista' : ''}. Ctrl+Z para deshacer.`, 'ok')
-    } else if ('cancelled' in res && res.cancelled) {
-      toast('Generación cancelada.')
-    } else {
-      toast(res.command ? `${res.error}\n${res.command}` : res.error, 'err')
-    }
-  } catch (err) {
-    toast(failureText(err), 'err')
-  } finally {
-    if (generationId === id) generationId = null
-    setGenerating(false)
-  }
-}
-
-els.spark.addEventListener('click', () => void generateMessage())
-const settings = settingsView({ request, wsInput, toast })
+const busy = activity()
+const commits = commitZone({ ...bridge, snapshot: () => state.snapshot, writes, activity: busy, applyBranch })
+remoteSync({ ...bridge, writes, activity: busy, applyBranch })
+const settings = settingsView(bridge)
 els.gear.addEventListener('click', () => void settings.open())
-document.addEventListener(
-  'keydown',
-  (e) => {
-    if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === 'KeyG' && !isDialogOpen()) {
-      e.preventDefault()
-      void generateMessage()
-    }
-  },
-  true
-)
-
-els.commit.addEventListener('click', () => void commit())
-els.commitPush.addEventListener('click', () => void commit(true))
-// ── Amend: prefills the last commit's message (src/shared/amend.ts) ──
-
-let amendDraft: AmendDraft | null = null
-/** Bumped on every Amend change: a late lastCommitMessage answer is dropped. */
-let amendSeq = 0
-
-function setAmend(on: boolean): void {
-  state.amend = on
-  amendSeq++
-  if (!on) {
-    els.msg.value = amendOff(els.msg.value, amendDraft)
-    amendDraft = null
-  }
-  renderCommitActions()
-  if (on) void prefillAmend(amendSeq)
-}
-
-async function prefillAmend(seq: number): Promise<void> {
-  if (els.msg.value.trim()) return
-  let res: LastCommitMessageResult
-  try {
-    res = await request<LastCommitMessageResult>('lastCommitMessage', wsInput())
-  } catch {
-    return // the box just stays empty: an empty Amend message keeps the previous one
-  }
-  if (seq !== amendSeq || !res.ok || generationId) return
-  const next = amendOn(els.msg.value, res.message)
-  amendDraft = next.draft
-  els.msg.value = next.text
-}
-
-els.amendBox.addEventListener('click', (e) => {
-  e.preventDefault()
-  if (state.committing) return
-  setAmend(!state.amend)
-})
-els.fetch.addEventListener('click', () => void sync('fetch'))
-els.pull.addEventListener('click', () => void sync('pull'))
-els.msg.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-    e.preventDefault()
-    void commit()
-  }
-})
 
 // ── Tree interaction ──
 
@@ -687,45 +460,32 @@ els.list.addEventListener('dragend', () => {
   render()
 })
 
-els.refresh.addEventListener('click', () => void refresh())
-els.expand.addEventListener('click', () => {
+function expandAll(): void {
   state.view.collapsed.clear()
   saveView()
   render()
-})
-els.collapse.addEventListener('click', () => {
+}
+
+function collapseAll(): void {
   if (state.snapshot) for (const k of containerKeys(state.snapshot, state.view)) state.view.collapsed.add(k)
   saveView()
   render()
-})
+}
+
+els.refresh.addEventListener('click', () => void refresh())
+els.expand.addEventListener('click', expandAll)
+els.collapse.addEventListener('click', collapseAll)
 els.group.addEventListener('click', () => {
   state.view.groupByDir = !state.view.groupByDir
   saveView()
   render()
 })
 
-// ── Context menu ──
+// ── Context menu and shortcuts ──
 
-const changelists = changelistActions({
-  snapshot: () => state.snapshot,
-  request,
-  wsInput,
-  refresh,
-  toast
-})
-
-const fileOps = fileActions({ request, wsInput, refresh, toast })
-
-const diff = diffView({ request, wsInput, toast, onClose: () => els.list.focus() })
-
-/** Keys of the selected rows, in tree order: menu actions apply to all of them. */
-function selectedKeys(): string[] {
-  return state.sel.keys
-}
-
-function currentSelection(): Selection | null {
-  return state.snapshot ? selectionOf(state.rows, selectedKeys(), state.snapshot) : null
-}
+const changelists = changelistActions({ ...bridge, snapshot: () => state.snapshot })
+const fileOps = fileActions(bridge)
+const diff = diffView({ ...bridge, onClose: () => els.list.focus() })
 
 function runAction(a: ChangesAction): void {
   switch (a.type) {
@@ -738,6 +498,7 @@ function runAction(a: ChangesAction): void {
     case 'setActive': void changelists.setActive(a.id); break
     case 'deleteChangelist': void changelists.remove(a.id); break
     case 'moveFiles': void changelists.move(a.paths, a.to); break
+    case 'moveDialog': void changelists.moveDialog(a.paths); break
     case 'copyPath': {
       const root = state.snapshot?.root
       const text = a.paths.map((p) => (a.absolute && root ? absolutePath(root, p) : p)).join('\n')
@@ -750,22 +511,10 @@ function runAction(a: ChangesAction): void {
     case 'deleteFiles': void fileOps.remove(a.paths); break
     case 'addToVcs': void fileOps.addToVcs(a.paths); break
     case 'jumpToSource': void fileOps.jumpToSource(a.paths); break
-    case 'expandAll': els.expand.click(); break
-    case 'collapseAll': els.collapse.click(); break
+    case 'expandAll': expandAll(); break
+    case 'collapseAll': collapseAll(); break
     case 'refresh': void refresh(); break
   }
-}
-
-/** Model entries (pure, tested) → menu items with closures. */
-function toItems(entries: MenuEntry<ChangesAction>[]): MenuItem[] {
-  return entries.map((e) => e === 'sep' ? e : {
-    label: e.label,
-    disabled: !e.enabled,
-    shortcut: e.shortcut,
-    detail: e.detail,
-    run: e.action ? () => runAction(e.action!) : undefined,
-    submenu: e.submenu ? toItems(e.submenu) : undefined
-  })
 }
 
 /** Copies inside the user's gesture: async clipboard is blocked in the frame. */
@@ -781,75 +530,34 @@ function copyText(text: string): boolean {
   return ok
 }
 
-document.addEventListener('contextmenu', (e) => {
-  const target = e.target as HTMLElement
-  // Leave editable fields to Orca's own Cut/Copy/Paste menu.
-  if (target.closest('textarea, input, [contenteditable="true"]')) return
-  e.preventDefault()
-  if (isDialogOpen() || diff.isOpen()) return
-  // Right-click on a row that is not selected makes it the selection (PyCharm).
-  const r = rowOf(target.closest<HTMLElement>('.row')?.dataset.key)
-  if (r && !selectedKeys().includes(r.key)) { state.sel = clickSelect(state.sel, state.rows, r.key, { ctrl: false, shift: false }); render() }
-  els.list.focus()
-  const sel = currentSelection()
-  const items: MenuItem[] = sel && state.snapshot ? toItems(changesMenu(sel, state.snapshot)) : []
-  if (!items.length) return
-  openMenu(e.clientX, e.clientY, items, { onClose: () => els.list.focus() })
+wireShortcuts({
+  list: els.list,
+  selectRowAt: (target) => {
+    const r = rowOf(target.closest<HTMLElement>('.row')?.dataset.key)
+    if (!r || state.sel.keys.includes(r.key)) return
+    state.sel = clickSelect(state.sel, state.rows, r.key, { ctrl: false, shift: false })
+    render()
+  },
+  menu: () => {
+    const snap = state.snapshot
+    if (!snap) return null
+    // Actions apply to every selected row, in tree order.
+    const sel = selectionOf(state.rows, state.sel.keys, snap)
+    return { sel, entries: changesMenu(sel, snap) }
+  },
+  runAction,
+  diff,
+  toast
 })
-
-// PyCharm shortcuts: F2 edits the changelist, Alt+Mayús+M moves, Ctrl+D shows
-// the diff, and the file actions (Ctrl+Alt+Z, Supr, Ctrl+Alt+A, F4) run what
-// their menu entry would.
-document.addEventListener('keydown', (e) => {
-  // The diff view handles its own keys; Esc here covers focus lost to the page.
-  if (diff.isOpen()) {
-    if (e.key === 'Escape' && !isDialogOpen()) { e.preventDefault(); diff.close() }
-    return
-  }
-  if (isMenuOpen() || isDialogOpen()) return
-  if ((e.target as HTMLElement).closest('textarea, input, select, [contenteditable="true"]')) return
-  const sel = currentSelection()
-  if (!sel) return
-  if (e.key === 'F2') {
-    e.preventDefault()
-    if (sel.changelist) void changelists.edit(sel.changelist)
-  } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyD') {
-    // Show Diff (#8): the first selected file.
-    e.preventDefault()
-    if (sel.files.length) void diff.open(sel.files[0].path)
-  } else if (e.altKey && e.shiftKey && e.code === 'KeyM') {
-    e.preventDefault()
-    if (sel.tracked.length) void changelists.moveDialog(sel.tracked)
-    else if (sel.unversioned.length) toast('Los archivos sin versionar no se pueden mover a una changelist; añádelos antes a git.')
-  } else {
-    // File actions (#7): the key runs what the menu entry showing it would run.
-    const shortcut = fileShortcut(e)
-    const action = shortcut && state.snapshot ? actionForShortcut(changesMenu(sel, state.snapshot), shortcut) : undefined
-    if (shortcut) e.preventDefault()
-    if (action) runAction(action)
-  }
-})
-
-/** The menu shortcut label a key press stands for, if it is one of the file actions. */
-function fileShortcut(e: KeyboardEvent): string | null {
-  const plain = !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey
-  if (e.key === 'F4' && plain) return 'F4'
-  if (e.key === 'Delete' && plain) return 'Supr'
-  if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey) {
-    if (e.code === 'KeyZ') return 'Ctrl+Alt+Z'
-    if (e.code === 'KeyA') return 'Ctrl+Alt+A'
-  }
-  return null
-}
 
 els.newChangelist.addEventListener('click', () => void changelists.create())
 
 // ── Startup ──
 
 // Each new subscriber first gets the current context, then every focus change.
-orca.on('workspace.changed', (payload: any) => {
+orca.on('workspace.changed', ({ context }) => {
   // Frames only see identity:/folder: ids; with none the worker uses the focused workspace.
-  const next = payload?.context?.workspaceId ?? null
+  const next = context?.workspaceId ?? null
   if (next !== state.workspaceId) { state.sel = emptySelection(); closeMenu(); diff.close() }
   state.workspaceId = next
   void refresh()
