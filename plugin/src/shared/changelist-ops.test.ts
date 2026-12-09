@@ -9,6 +9,8 @@ import {
   updateChangelist
 } from './changelist-ops.ts'
 
+const isChangelistError = (e: unknown) => e instanceof ChangelistError
+
 /** "Changes" (active) with a.txt and b.txt, plus "NO SUBIR" with local.cfg. */
 function sample(): ChangelistState {
   return {
@@ -37,7 +39,7 @@ test('each new changelist gets an id no other changelist has', () => {
 })
 
 test('changelist names are unique ignoring case', () => {
-  assert.throws(() => createChangelist(sample(), { name: 'no subir' }), ChangelistError)
+  assert.throws(() => createChangelist(sample(), { name: 'no subir' }), isChangelistError)
   assert.throws(() => createChangelist(sample(), { name: 'CHANGES' }), /Ya existe/)
 })
 
@@ -52,7 +54,7 @@ test('creating with unversioned files to move fails and creates nothing', () => 
 })
 
 test('a changelist needs a name', () => {
-  assert.throws(() => createChangelist(sample(), { name: '   ' }), ChangelistError)
+  assert.throws(() => createChangelist(sample(), { name: '   ' }), isChangelistError)
 })
 
 test('editing a changelist renames it and changes its description, keeping its files', () => {
@@ -88,8 +90,8 @@ test('setting the active changelist switches the one that receives new files', (
 })
 
 test('operations on a changelist that does not exist fail', () => {
-  assert.throws(() => setActiveChangelist(sample(), 'nope'), ChangelistError)
-  assert.throws(() => updateChangelist(sample(), { id: 'nope', name: 'x' }), ChangelistError)
+  assert.throws(() => setActiveChangelist(sample(), 'nope'), isChangelistError)
+  assert.throws(() => updateChangelist(sample(), { id: 'nope', name: 'x' }), isChangelistError)
 })
 
 test('operations never modify the state they receive', () => {
@@ -135,5 +137,5 @@ test('unversioned files (no changelist) cannot be moved to a changelist', () => 
 })
 
 test('moving to a changelist that does not exist fails', () => {
-  assert.throws(() => moveFiles(sample(), ['a.txt'], 'nope'), ChangelistError)
+  assert.throws(() => moveFiles(sample(), ['a.txt'], 'nope'), isChangelistError)
 })
