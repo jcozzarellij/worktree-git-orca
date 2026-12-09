@@ -16,7 +16,10 @@
 // once. Holds are short, so a page that vanished without either signal stops
 // counting soon.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { runProcess, type ProcessResult } from './git.ts'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { type ProcessResult } from './git.ts'
+import { processExecutor } from './claude.ts'
 
 export type Runner = (file: string, args: string[], options: { signal?: AbortSignal }) => Promise<ProcessResult>
 
@@ -26,6 +29,37 @@ const PLUGIN_ID = 'changes-panel'
 const PANEL_ID = 'changes'
 /** How long one presence request is held; the panel asks again right after. */
 const DEFAULT_HOLD_MS = 5_000
+
+/**
+ * Where the orca CLI may live on Windows, where it ships as `orca.cmd` in the
+ * app's `resources\\bin` folder, which need not be on the worker's PATH.
+ */
+export function orcaCliCandidates(
+  platform: string = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  execPath: string = process.execPath
+): string[] {
+  if (platform !== 'win32') return ['orca']
+  const paths: string[] = []
+  if (env.LOCALAPPDATA) paths.push(join(env.LOCALAPPDATA, 'Programs', 'orca', 'resources', 'bin', 'orca.cmd'))
+  paths.push(join(dirname(execPath), 'resources', 'bin', 'orca.cmd'))
+  return [...paths, 'orca']
+}
+
+/** The first candidate that exists on disk, or the bare `orca` name for PATH lookup. */
+export function pickOrcaCli(candidates: string[], exists: (p: string) => boolean = existsSync): string {
+  return candidates.find((c) => c !== 'orca' && exists(c)) ?? 'orca'
+}
+
+/**
+ * Runs the orca CLI. execFile cannot start `orca.cmd` (ENOENT/EINVAL), so this
+ * reuses the claude executor, which falls back to cmd.exe on Windows.
+ */
+export function orcaCliRunner(cli: string = pickOrcaCli(orcaCliCandidates())): Runner {
+  const exec = processExecutor(cli)
+  return (_file, args, { signal }) =>
+    exec({ args, input: '', cwd: process.cwd(), signal: signal ?? new AbortController().signal })
+}
 
 type ListedPlugin = { pluginKey?: unknown; status?: unknown; panels?: Array<{ id?: unknown }> }
 
@@ -56,7 +90,7 @@ export function registerPanelToggle(
   orca: OrcaWorkerApi,
   options: { run?: Runner; holdMs?: number } = {}
 ): void {
-  const run: Runner = options.run ?? ((file, args, opts) => runProcess(file, args, opts))
+  const run: Runner = options.run ?? orcaCliRunner()
   const holdMs = options.holdMs ?? DEFAULT_HOLD_MS
   let pluginKey: string | null = null
   /** Ends one held presence request each; empty while the panel is not shown. */
@@ -90,6 +124,16 @@ export function registerPanelToggle(
   })
 
   orca.commands.register(TOGGLE_COMMAND, async (_args, { signal }) => {
+    try {
+      return await toggle(signal)
+    } catch (err) {
+      // Orca swallows the failure and runs its native action: leave a trace.
+      console.warn(`[changes] Source Control toggle failed: ${(err as Error).message}`)
+      throw err
+    }
+  })
+
+  async function toggle(signal: AbortSignal): Promise<string> {
     if (held.size > 0) {
       await orca.host.call('commands.run', { action: 'sidebar.right.toggle' }, { signal })
       return 'Changes panel hidden'
@@ -101,5 +145,5 @@ export function registerPanelToggle(
       throw new Error(`orca plugin open failed: ${summary(res)}`)
     }
     return 'Changes panel shown'
-  })
+  }
 }
