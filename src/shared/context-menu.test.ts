@@ -104,9 +104,10 @@ test('file actions apply to the whole selection, each to the files it makes sens
   assert.equal(find(menu, 'Delete…').shortcut, 'Supr')
   assert.deepEqual(find(menu, 'Add to VCS').action, { type: 'addToVcs', paths: ['nuevo.txt'] })
   assert.equal(find(menu, 'Add to VCS').shortcut, 'Alt+Mayús+A')
-  const copy = find(menu, 'Copy Path')
-  assert.deepEqual(find(copy.submenu, 'Ruta relativa al repositorio').action, { type: 'copyPath', paths: ['src/a.ts', 'nuevo.txt'], absolute: false })
-  assert.deepEqual(find(copy.submenu, 'Ruta absoluta').action, { type: 'copyPath', paths: ['src/a.ts', 'nuevo.txt'], absolute: true })
+  // Two plain actions, no submenu, as Orca's explorer offers them.
+  assert.equal(find(menu, 'Copy Path').submenu, undefined)
+  assert.deepEqual(find(menu, 'Copy Path').action, { type: 'copyPath', paths: ['src/a.ts', 'nuevo.txt'], absolute: true })
+  assert.deepEqual(find(menu, 'Copy Relative Path').action, { type: 'copyPath', paths: ['src/a.ts', 'nuevo.txt'], absolute: false })
 })
 
 test('only versioned files roll back and only unversioned ones are added to VCS', () => {
@@ -166,7 +167,8 @@ test('key presses map to the shortcut labels the menu shows', () => {
 
 test('the copy path of a folder row is the folder itself', () => {
   const menu = changesMenu(selectionOf(rows, [key((r) => r.kind === 'dir' && r.dirPath === 'src')], snap), snap)
-  assert.deepEqual(find(find(menu, 'Copy Path').submenu, 'Ruta absoluta').action, { type: 'copyPath', paths: ['src'], absolute: true })
+  assert.deepEqual(find(menu, 'Copy Path').action, { type: 'copyPath', paths: ['src'], absolute: true })
+  assert.deepEqual(find(menu, 'Copy Relative Path').action, { type: 'copyPath', paths: ['src'], absolute: false })
 })
 
 test('menu with nothing selected only offers what needs no selection', () => {
@@ -176,6 +178,7 @@ test('menu with nothing selected only offers what needs no selection', () => {
   assert.equal(s['Move to Another Changelist…'], false)
   assert.equal(s['Edit Changelist…'], false)
   assert.equal(s['Copy Path'], false)
+  assert.equal(s['Copy Relative Path'], false)
   for (const label of ['Commit Files…', 'Rollback', 'Jump to Source', 'Delete…', 'Add to VCS']) assert.equal(s[label], false, label)
 })
 
