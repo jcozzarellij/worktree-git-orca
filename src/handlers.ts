@@ -5,6 +5,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { GitError } from './git.ts'
 import { WorkspaceError, resolveWorkspace } from './workspace.ts'
+import { ChangelistError } from './shared/changelist-ops.ts'
 import type { Failure, WorkspaceInfo } from './shared/protocol.ts'
 
 export type HandlerContext = {
@@ -21,6 +22,7 @@ export function toFailure(err: unknown): Failure | null {
     return { ok: false, error: err.message, command: err.command, detail: err.stderr }
   }
   if (err instanceof WorkspaceError) return { ok: false, error: err.message }
+  if (err instanceof ChangelistError) return { ok: false, error: err.message }
   return null
 }
 

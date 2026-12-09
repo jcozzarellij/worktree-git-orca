@@ -69,3 +69,36 @@ export type StatusResult = Result<StatusSnapshot>
 export type ProbeOutput = { ok: boolean; output: string }
 
 export type ProbeResult = Result<{ git: ProbeOutput; claude: ProbeOutput; node: string; cwd: string }>
+
+// ── Changelist management (ticket #5) ──
+
+/** Every request may name its workspace; otherwise the focused one is used. */
+type WorkspaceInput = { workspaceId?: string }
+
+export type ChangelistCreateInput = WorkspaceInput & {
+  name: string
+  description?: string
+  /** Make the new changelist the active one. */
+  active?: boolean
+  /** Versioned files to move into it right away. */
+  paths?: string[]
+}
+
+export type ChangelistUpdateInput = WorkspaceInput & {
+  id: string
+  name?: string
+  description?: string
+  /** true makes it active; false is ignored (there is always one active). */
+  active?: boolean
+}
+
+export type ChangelistDeleteInput = WorkspaceInput & { id: string }
+
+export type ChangelistSetActiveInput = WorkspaceInput & { id: string }
+
+export type MoveFilesInput = WorkspaceInput & { paths: string[]; to: string }
+
+/** The changelists after a write; the panel refreshes `status` for the files. */
+export type ChangelistWriteResult = { ok: true; changelists: Changelist[]; activeId: string }
+
+export type ChangelistCreateResult = ChangelistWriteResult & { id: string }
