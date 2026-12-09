@@ -1,7 +1,9 @@
 import type { OrcaWorkerApi } from 'orca/worker'
+import { changelistHandlers } from './changelist-handlers.ts'
 import { commitHandler } from './commit.ts'
 import { cancelGenerateHandler, generateMessageHandler } from './generate.ts'
 import { registerHandlers } from './handlers.ts'
+import { fetchHandler, pullHandler, pushHandler } from './remote.ts'
 import { probeCommand, probeHandler } from './probe.ts'
 import { setCheckedHandler } from './selection.ts'
 import { statusHandler } from './status.ts'
@@ -12,8 +14,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   registerHandlers(orca, {
     status: statusHandler,
     probe: probeHandler,
+    ...changelistHandlers,
     setChecked: setCheckedHandler,
     commit: commitHandler,
+    fetch: fetchHandler,
+    pull: pullHandler,
+    push: pushHandler,
     generateMessage: generateMessageHandler,
     cancelGenerate: cancelGenerateHandler
   })

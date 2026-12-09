@@ -1,0 +1,102 @@
+import { assert, test } from 'orca/testing'
+import type { FileEntry, FileStatus } from './protocol.ts'
+import { changesMenu, selectionOf, type MenuEntry } from './context-menu.ts'
+import { UNVERSIONED, buildRows, groupKey } from './tree.ts'
+
+const CHANGES = { id: 'changes', name: 'Changes', description: '' }
+const NOSUBIR = { id: 'nosubir', name: 'NO SUBIR', description: 'local' }
+const EMPTY = { id: 'vacia', name: 'Vacía', description: '' }
+
+function file(path: string, status: FileStatus = 'M', changelistId: string | null = 'changes'): FileEntry {
+  return { path, status, additions: null, deletions: null, changelistId: status === '?' ? null : changelistId }
+}
+
+const snap = {
+  files: [file('src/a.ts'), file('src/b.ts'), file('local.cfg', 'M', 'nosubir'), file('nuevo.txt', '?')],
+  changelists: [CHANGES, NOSUBIR, EMPTY],
+  activeId: 'changes'
+}
+const rows = buildRows(snap, { groupByDir: true, collapsed: new Set() })
+const key = (pred: (r: any) => boolean) => rows.find(pred)!.key
+const fileKey = (path: string) => key((r) => r.kind === 'file' && r.file.path === path)
+
+/** label → enabled, with submenus as nested objects; separators dropped. */
+function shape(entries: MenuEntry<unknown>[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const e of entries) {
+    if (e === 'sep') continue
+    out[e.label] = e.submenu ? (e.enabled ? shape(e.submenu) : false) : e.enabled
+  }
+  return out
+}
+const find = (entries: MenuEntry<any>[], label: string): any =>
+  entries.find((e) => e !== 'sep' && e.label === label)
+
+test('the selection of a folder or changelist covers every file under it', () => {
+  const sel = selectionOf(rows, [key((r) => r.kind === 'dir' && r.dirPath === 'src')], snap)
+  assert.deepEqual(sel.files.map((f) => f.path), ['src/a.ts', 'src/b.ts'])
+  assert.equal(sel.changelist?.id, 'changes')
+  const all = selectionOf(rows, [groupKey('changes'), fileKey('src/a.ts'), groupKey(UNVERSIONED)], snap)
+  assert.deepEqual(all.files.map((f) => f.path), ['src/a.ts', 'src/b.ts', 'nuevo.txt'], 'no duplicates')
+  assert.deepEqual(all.tracked.map((f) => f.path), ['src/a.ts', 'src/b.ts'])
+  assert.deepEqual(all.unversioned.map((f) => f.path), ['nuevo.txt'])
+})
+
+test('menu on a file of the active changelist: move to the others, edit its changelist', () => {
+  const menu = changesMenu(selectionOf(rows, [fileKey('src/a.ts')], snap), snap)
+  const s = shape(menu)
+  assert.deepEqual(s['Move to Another Changelist…'], { 'NO SUBIR': true, 'Vacía': true, 'Nueva changelist…': true })
+  assert.equal(s['New Changelist…'], true)
+  assert.equal(s['Edit Changelist…'], true)
+  assert.equal(s['Set Active Changelist'], false, 'only on a changelist row')
+  assert.equal(s['Delete Changelist…'], false)
+  assert.deepEqual(find(menu, 'Edit Changelist…').action, { type: 'editChangelist', id: 'changes' })
+  const move = find(menu, 'Move to Another Changelist…')
+  assert.equal(move.shortcut, 'Alt+Mayús+M')
+  assert.deepEqual(find(move.submenu, 'NO SUBIR').action, { type: 'moveFiles', paths: ['src/a.ts'], to: 'nosubir' })
+  assert.deepEqual(find(move.submenu, 'Nueva changelist…').action, { type: 'newChangelist', paths: ['src/a.ts'] })
+})
+
+test('menu on a changelist that is not active: set active and delete are enabled', () => {
+  const menu = changesMenu(selectionOf(rows, [groupKey('nosubir')], snap), snap)
+  assert.deepEqual(find(menu, 'Set Active Changelist').action, { type: 'setActive', id: 'nosubir' })
+  assert.deepEqual(find(menu, 'Delete Changelist…').action, { type: 'deleteChangelist', id: 'nosubir' })
+  assert.equal(find(menu, 'Delete Changelist…').enabled, true)
+})
+
+test('menu on the active changelist: it cannot be set active again or deleted', () => {
+  const s = shape(changesMenu(selectionOf(rows, [groupKey('changes')], snap), snap))
+  assert.equal(s['Set Active Changelist'], false)
+  assert.equal(s['Delete Changelist…'], false)
+  assert.equal(s['Edit Changelist…'], true)
+})
+
+test('menu on an empty changelist: nothing to move, but it can be edited and deleted', () => {
+  const s = shape(changesMenu(selectionOf(rows, [groupKey('vacia')], snap), snap))
+  assert.equal(s['Move to Another Changelist…'], false)
+  assert.equal(s['Delete Changelist…'], true)
+})
+
+test('menu on unversioned files: they cannot be moved and there is no changelist to edit', () => {
+  const s = shape(changesMenu(selectionOf(rows, [fileKey('nuevo.txt')], snap), snap))
+  assert.equal(s['Move to Another Changelist…'], false)
+  assert.equal(s['Edit Changelist…'], false)
+  assert.equal(s['New Changelist…'], true)
+})
+
+test('moving a mixed selection only moves its versioned files', () => {
+  const sel = selectionOf(rows, [fileKey('src/a.ts'), fileKey('nuevo.txt'), fileKey('local.cfg')], snap)
+  const move = find(changesMenu(sel, snap), 'Move to Another Changelist…')
+  // Both "Changes" and "NO SUBIR" hold part of the selection, so both are targets.
+  assert.deepEqual(move.submenu.filter((e: any) => e !== 'sep').map((e: any) => e.label), ['Changes', 'NO SUBIR', 'Vacía', 'Nueva changelist…'])
+  assert.deepEqual(find(move.submenu, 'Vacía').action.paths, ['src/a.ts', 'local.cfg'])
+})
+
+test('menu with nothing selected only offers what needs no selection', () => {
+  const s = shape(changesMenu(selectionOf(rows, [], snap), snap))
+  assert.equal(s['New Changelist…'], true)
+  assert.equal(s['Refresh'], true)
+  assert.equal(s['Move to Another Changelist…'], false)
+  assert.equal(s['Edit Changelist…'], false)
+  assert.equal(s['Copy Path'], false)
+})
