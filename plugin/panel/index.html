@@ -8,11 +8,11 @@
    The panel surface is --orca-card, like Orca's native sidebar. */
 :root {
   --st-a: #6aab73; --st-m: #6f9fef; --st-d: #8a8a8a; --st-u: #d4785f; --st-add: #6aab73; --st-del: #e06c63;
-  --sel: #2c3a55; --sel-blur: #2a2d33; --row-h: 22px;
+  --sel: #2c3a55; --sel-blur: #2a2d33; --row-h: 22px; --ai: #e8c547;
 }
 html.light {
   --st-a: #2f8a3e; --st-m: #2c62c9; --st-d: #7a7a7a; --st-u: #b5482c; --st-add: #2f8a3e; --st-del: #c33b33;
-  --sel: #d6e2fb; --sel-blur: #e6e9ef;
+  --sel: #d6e2fb; --sel-blur: #e6e9ef; --ai: #b58900;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -54,6 +54,7 @@ svg { display: block; }
 .row:hover { background: color-mix(in srgb, var(--orca-accent, #2b2d31) 60%, transparent); }
 .row.sel { background: var(--sel-blur); }
 .list:focus .row.sel { background: var(--sel); }
+.row.drop { outline: 1px dashed var(--orca-primary); outline-offset: -1px; background: color-mix(in srgb, var(--orca-primary) 12%, transparent); }
 .chev { width: 14px; height: 14px; display: grid; place-items: center; color: var(--orca-muted-foreground, #8f8f8f); flex: none; transition: transform .12s; }
 .chev.open { transform: rotate(90deg); }
 .chev.none { visibility: hidden; }
@@ -97,7 +98,7 @@ svg { display: block; }
   border: solid var(--orca-primary-foreground, #111); border-width: 0 1.6px 1.6px 0; }
 .cb.mixed::after { content: ""; position: absolute; left: 2px; right: 2px; top: 5px; height: 1.6px; background: var(--orca-primary-foreground, #111); }
 
-/* Commit zone. Amend / Commit and Push (#9) go in .commit-top and .btns; ✨ and ⚙ (#10) beside the textarea in .msgwrap. */
+/* Commit zone. Amend sits in .commit-top, Commit and Push in .btns; ✨ and ⚙ (#10) beside the textarea in .msgwrap. */
 .commit { border-top: 1px solid var(--orca-border, #2d2d2d); padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 7px;
   background: var(--orca-background, #161616); flex: none; }
 .commit-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--orca-muted-foreground, #8f8f8f); }
@@ -106,6 +107,15 @@ svg { display: block; }
 textarea.msg { flex: 1; min-width: 0; min-height: 64px; max-height: 40vh; resize: vertical; border: 0; background: none; outline: none;
   color: var(--orca-foreground, #e4e4e4); padding: 8px; font: 12.5px/1.45 var(--orca-font-sans, system-ui, sans-serif);
   scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--orca-foreground, #e4e4e4) 25%, transparent) transparent; }
+/* ✨ / ⚙ column: beside the textarea, outside its scroll area, so it stays visible with long messages. */
+.msg-actions { display: flex; flex-direction: column; gap: 4px; padding: 5px 5px 5px 0; flex: none; align-self: flex-start; }
+.msg-btn { width: 24px; height: 24px; border: 0; border-radius: 6px; cursor: pointer; display: grid; place-items: center; }
+#spark { color: var(--ai); background: color-mix(in srgb, var(--ai) 14%, transparent); }
+#spark:hover { background: color-mix(in srgb, var(--ai) 26%, transparent); }
+#spark.busy svg { animation: spin 1s linear infinite; }
+#gear { color: var(--orca-foreground, #e4e4e4); background: color-mix(in srgb, var(--orca-foreground, #e4e4e4) 10%, transparent); }
+#gear:hover { background: color-mix(in srgb, var(--orca-foreground, #e4e4e4) 18%, transparent); }
+textarea.msg.gen { color: var(--orca-muted-foreground, #8f8f8f); }
 .btns { display: flex; gap: 6px; }
 .btn { height: 30px; border-radius: var(--orca-radius, 7px); border: 1px solid var(--orca-input, #2d2d2d); padding: 0 12px; cursor: pointer;
   background: var(--orca-secondary, #2b2d31); color: var(--orca-secondary-foreground, #e4e4e4);
@@ -113,6 +123,13 @@ textarea.msg { flex: 1; min-width: 0; min-height: 64px; max-height: 40vh; resize
 .btn:hover { filter: brightness(1.12); }
 .btn.primary { background: var(--orca-primary, #86a8f5); color: var(--orca-primary-foreground, #111); border-color: transparent; flex: 1; }
 .btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+/* Progress while a commit or push runs: a spinner before the label. */
+.btn.busy::before { content: ""; width: 11px; height: 11px; border-radius: 50%; flex: none;
+  border: 1.6px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+.btn.busy:disabled { opacity: .75; cursor: progress; }
+.tb:disabled { cursor: progress; }
+.amend { display: flex; align-items: center; gap: 6px; cursor: pointer; flex: none; }
+.amend:hover .cb { border-color: var(--orca-primary, #86a8f5); }
 
 /* Dialogs (panel/dialog.ts) */
 .btn.danger { background: var(--orca-destructive, #e5534b); color: var(--orca-destructive-foreground, #fff); border-color: transparent; }
@@ -176,6 +193,12 @@ textarea.txt { height: 56px; padding: 6px 8px; resize: vertical; }
     <button class="tb" id="refresh" title="Refresh">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M12.5 1.8v2.8H9.7"/></svg>
     </button>
+    <button class="tb" id="fetch" title="Fetch (git fetch origin --prune)">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2v8M4.8 7l3.2 3.2L11.2 7"/><path d="M2.5 11.5v1.5h11v-1.5" stroke-dasharray="2 1.6"/></svg>
+    </button>
+    <button class="tb" id="pull" title="Pull (--ff-only)">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2v8M4.8 7l3.2 3.2L11.2 7"/><path d="M2.5 13.5h11"/></svg>
+    </button>
     <span class="tb-sep"></span>
     <button class="tb" id="new-changelist" title="New Changelist…">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 3v10M3 8h10"/></svg>
@@ -195,12 +218,22 @@ textarea.txt { height: 56px; padding: 6px 8px; resize: vertical; }
   <div class="commit" id="commit-zone">
     <div class="commit-top">
       <span id="counter"></span>
+      <label class="amend" id="amend-box" title="Enmendar el último commit (--amend --only). Mensaje vacío: conserva el anterior; sin archivos marcados: solo cambia el mensaje."><span class="cb" id="amend" role="checkbox" aria-checked="false"></span>Amend</label>
     </div>
     <div class="msgwrap">
-      <textarea class="msg" id="msg" placeholder="Mensaje de commit  (Ctrl+Enter para Commit)"></textarea>
+      <textarea class="msg" id="msg" placeholder="Mensaje de commit  (Ctrl+Enter para Commit · Ctrl+Alt+G generar con IA)"></textarea>
+      <div class="msg-actions">
+        <button class="msg-btn" id="spark" title="Generar mensaje con IA (Ctrl+Alt+G) — usa lo escrito como pista">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M6.5 1.5l1.2 3.3 3.3 1.2-3.3 1.2-1.2 3.3-1.2-3.3L2 6l3.3-1.2zM12 9l.7 1.8 1.8.7-1.8.7L12 14l-.7-1.8-1.8-.7 1.8-.7z"/></svg>
+        </button>
+        <button class="msg-btn" id="gear" title="Configurar instrucciones de commit">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>
+        </button>
+      </div>
     </div>
     <div class="btns">
       <button class="btn primary" id="btn-commit">Commit</button>
+      <button class="btn" id="btn-push" title="Commit y luego push (crea el upstream si no existe; nunca fuerza)">Commit and Push…</button>
     </div>
   </div>
   <div class="toast" id="toast" hidden></div>
