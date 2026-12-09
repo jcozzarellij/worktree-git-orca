@@ -81,3 +81,6 @@ export type CommitInput = { workspaceId?: string; message: string }
 
 /** A commit made from the commit selection. */
 export type CommitResult = Result<{ hash: string; files: string[] }>
+
+/** fetch, pull and push: the branch with ↑/↓ after the operation. */
+export type RemoteResult = Result<{ branch: BranchStatus }>
