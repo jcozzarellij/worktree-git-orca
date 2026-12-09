@@ -56,6 +56,8 @@ export type BranchStatus = {
 
 export type StatusSnapshot = {
   workspace: WorkspaceInfo
+  /** Absolute repository root (native separators); file paths are relative to it. */
+  root: string
   branch: BranchStatus
   files: FileEntry[]
   changelists: Changelist[]
