@@ -1,0 +1,17 @@
+{
+  "name": "worktree-git-orca",
+  "private": true,
+  "description": "Dev tooling for the Orca changes-panel plugin in plugin/. The plugin itself has no build step and no dependencies.",
+  "scripts": {
+    "types": "orca plugin types plugin",
+    "typecheck": "orca plugin types plugin && tsc -p plugin",
+    "check:spawn": "node scripts/check-spawn.mjs",
+    "test": "orca plugin test plugin",
+    "validate": "orca plugin validate plugin",
+    "check": "npm run check:spawn && npm run typecheck && npm run validate && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

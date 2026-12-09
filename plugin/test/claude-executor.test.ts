@@ -73,7 +73,8 @@ test('aborting the run terminates the process', async () => {
   await until(() => !isAlive(pid))
 })
 
-test('on Windows a claude.cmd (npm install) runs through cmd.exe with the same args and stdin', { skip: process.platform !== 'win32' }, async () => {
+test('on Windows a claude.cmd (npm install) runs through cmd.exe with the same args and stdin', async () => {
+  if (process.platform !== 'win32') return
   const dir = tempDir('claude')
   fakeCli(dir)
   const cmd = join(dir, 'fakeclaude.cmd')

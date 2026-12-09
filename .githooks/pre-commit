@@ -1,0 +1,7 @@
+#!/bin/sh
+# Enable once per clone: git config core.hooksPath .githooks
+if git diff --cached --name-only | grep -qE '^(plugin/|scripts/|package\.json)'; then
+  # Git exports these to hooks; they would redirect the tests' own temp repos.
+  unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
+  npm run --silent check || exit 1
+fi
