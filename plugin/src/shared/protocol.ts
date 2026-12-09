@@ -1,7 +1,6 @@
 // Shapes exchanged between the panel and the worker through plugin.request.
 // Pure types only: imported by both sides, so no node:* and no DOM here.
 import type { Changelist } from './changelists.ts'
-import type { ParsedDiff } from './diff.ts'
 
 export type { Changelist }
 
@@ -65,6 +64,8 @@ export type StatusSnapshot = {
   activeId: string
   /** Commit selection (repo-relative paths). */
   checked: string[]
+  /** A git difftool is configured (diff.tool / diff.guitool): the menu offers Open in Difftool. */
+  difftool: boolean
 }
 
 export type StatusResult = Result<StatusSnapshot>
@@ -164,23 +165,15 @@ export type SettingsSetInput = Partial<CommitSettings>
 
 export type SettingsSetResult = Result<{ settings: CommitSettings }>
 
-// ── Diff view (ticket #8) ──
+// ── Diff (ticket #8, #14) ──
 
-export type { DiffLine, DiffLineKind } from './diff.ts'
-
-/** diff / openDifftool input: a changed file, repo-relative as in FileChange.path. */
+/** openDiff / openDifftool input: a changed file, repo-relative as in FileChange.path. */
 export type DiffInput = WorkspaceInput & { path: string }
 
-/** One file's diff against HEAD, already split into lines. */
-export type DiffResult = Result<ParsedDiff & {
-  path: string
-  origPath?: string
-  status: FileStatus
-  /** A git difftool is configured: the view offers to open it. */
-  hasDifftool: boolean
-}>
-
 export type OpenDifftoolResult = Result<{}>
+
+/** openDiff: the file's diff opened in Orca's own diff tab. */
+export type OpenDiffResult = Result<{}>
 
 // ── File actions (ticket #7) ──
 

@@ -14,10 +14,19 @@ export type MenuEntry<A> =
       shortcut?: string
       /** Muted note on the right, e.g. "activa". */
       detail?: string
+      /** Icon on the left (the panel draws it, see panel/icons.ts). */
+      icon?: MenuIcon
+      /** Destructive action: drawn in the destructive colour. */
+      danger?: boolean
       action?: A
       submenu?: MenuEntry<A>[]
     }
   | 'sep'
+
+/** Icons a menu line may show: lucide names, as Orca's own menus draw them. */
+export type MenuIcon =
+  | 'git-commit' | 'undo' | 'folder-input' | 'file-diff' | 'external-link' | 'file-code' | 'copy' | 'trash'
+  | 'plus' | 'pencil' | 'check' | 'list-x' | 'chevrons-up-down' | 'chevrons-down-up' | 'refresh-cw' | 'file-plus'
 
 export type ChangesAction =
   | { type: 'newChangelist'; paths: string[] }
@@ -29,6 +38,8 @@ export type ChangesAction =
   | { type: 'moveDialog'; paths: string[] }
   | { type: 'copyPath'; paths: string[]; absolute: boolean }
   | { type: 'showDiff'; path: string }
+  /** The git difftool the user configured (diff.tool / diff.guitool). */
+  | { type: 'openDifftool'; path: string }
   | { type: 'commitFiles'; paths: string[] }
   | { type: 'rollback'; paths: string[] }
   | { type: 'deleteFiles'; paths: string[] }
@@ -90,14 +101,17 @@ function moveTargets(sel: Selection, input: TreeInput): Item[] {
   const paths = sel.tracked.map((f) => f.path)
   const targets = input.changelists.filter((c) => !sel.tracked.every((f) => f.changelistId === c.id))
   return [
-    ...targets.map((c) => item(c.name, { type: 'moveFiles', paths, to: c.id }, c.id === input.activeId ? { detail: 'activa' } : {})),
+    ...targets.map((c) => item(c.name, { type: 'moveFiles', paths, to: c.id }, { icon: 'folder-input', ...(c.id === input.activeId ? { detail: 'activa' } : {}) })),
     'sep',
-    item('Nueva changelist…', { type: 'newChangelist', paths })
+    item('Nueva changelist…', { type: 'newChangelist', paths }, { icon: 'plus' })
   ]
 }
 
+/** What the menu needs to know beyond the tree: a git difftool is configured. */
+export type MenuOptions = { difftool?: boolean }
+
 /** The context menu for `sel`, PyCharm's order. */
-export function changesMenu(sel: Selection, input: TreeInput): Item[] {
+export function changesMenu(sel: Selection, input: TreeInput, options: MenuOptions = {}): Item[] {
   const cl = sel.changelist
   const isActive = cl !== null && cl.id === input.activeId
   const copyPaths = sel.dirPath !== null ? [sel.dirPath] : sel.files.map((f) => f.path)
@@ -106,38 +120,44 @@ export function changesMenu(sel: Selection, input: TreeInput): Item[] {
   const onDisk = sel.files.filter((f) => f.status !== 'D').map((f) => f.path)
   const act = <T extends ChangesAction['type']>(type: T, list: string[]) =>
     list.length ? ({ type, paths: list } as Extract<ChangesAction, { type: T }>) : undefined
+  const first = sel.files[0]?.path
   return [
-    item('Commit Files…', act('commitFiles', all)),
-    item('Rollback', act('rollback', sel.tracked.map((f) => f.path)), { shortcut: 'Ctrl+Alt+Z' }),
+    item('Commit Files…', act('commitFiles', all), { icon: 'git-commit' }),
+    item('Rollback', act('rollback', sel.tracked.map((f) => f.path)), { shortcut: 'Ctrl+Alt+Z', icon: 'undo', danger: true }),
     {
       label: 'Move to Another Changelist…',
       shortcut: 'Alt+Mayús+M',
+      icon: 'folder-input',
       enabled: canMove,
       // The mouse picks the target in the submenu; the shortcut opens a dialog.
       action: act('moveDialog', sel.tracked.map((f) => f.path)),
       submenu: canMove ? moveTargets(sel, input) : undefined
     },
-    item('Show Diff', sel.files.length ? { type: 'showDiff', path: sel.files[0].path } : undefined, { shortcut: 'Ctrl+D' }),
-    item('Jump to Source', act('jumpToSource', onDisk), { shortcut: 'F4' }),
+    item('Show Diff', first !== undefined ? { type: 'showDiff', path: first } : undefined, { shortcut: 'Ctrl+D', icon: 'file-diff' }),
+    ...(options.difftool
+      ? [item('Open in Difftool', first !== undefined ? { type: 'openDifftool', path: first } : undefined, { icon: 'external-link' })]
+      : []),
+    item('Jump to Source', act('jumpToSource', onDisk), { shortcut: 'F4', icon: 'file-code' }),
     {
       label: 'Copy Path',
+      icon: 'copy',
       enabled: copyPaths.length > 0,
       submenu: copyPaths.length ? [
-        item('Ruta relativa al repositorio', { type: 'copyPath', paths: copyPaths, absolute: false }),
-        item('Ruta absoluta', { type: 'copyPath', paths: copyPaths, absolute: true })
+        item('Ruta relativa al repositorio', { type: 'copyPath', paths: copyPaths, absolute: false }, { icon: 'copy' }),
+        item('Ruta absoluta', { type: 'copyPath', paths: copyPaths, absolute: true }, { icon: 'copy' })
       ] : undefined
     },
-    item('Delete…', act('deleteFiles', onDisk), { shortcut: 'Supr' }),
-    item('Add to VCS', act('addToVcs', sel.unversioned.map((f) => f.path)), { shortcut: 'Alt+Mayús+A' }),
+    item('Delete…', act('deleteFiles', onDisk), { shortcut: 'Supr', icon: 'trash', danger: true }),
+    item('Add to VCS', act('addToVcs', sel.unversioned.map((f) => f.path)), { shortcut: 'Alt+Mayús+A', icon: 'file-plus' }),
     'sep',
-    item('New Changelist…', { type: 'newChangelist', paths: [] }),
-    item('Edit Changelist…', cl ? { type: 'editChangelist', id: cl.id } : undefined, { shortcut: 'F2' }),
-    item('Set Active Changelist', sel.onlyChangelist && !isActive ? { type: 'setActive', id: cl!.id } : undefined),
-    item('Delete Changelist…', sel.onlyChangelist && !isActive ? { type: 'deleteChangelist', id: cl!.id } : undefined),
+    item('New Changelist…', { type: 'newChangelist', paths: [] }, { icon: 'plus' }),
+    item('Edit Changelist…', cl ? { type: 'editChangelist', id: cl.id } : undefined, { shortcut: 'F2', icon: 'pencil' }),
+    item('Set Active Changelist', sel.onlyChangelist && !isActive ? { type: 'setActive', id: cl!.id } : undefined, { icon: 'check' }),
+    item('Delete Changelist…', sel.onlyChangelist && !isActive ? { type: 'deleteChangelist', id: cl!.id } : undefined, { icon: 'list-x' }),
     'sep',
-    item('Expandir todo', { type: 'expandAll' }),
-    item('Colapsar todo', { type: 'collapseAll' }),
-    item('Refresh', { type: 'refresh' })
+    item('Expandir todo', { type: 'expandAll' }, { icon: 'chevrons-up-down' }),
+    item('Colapsar todo', { type: 'collapseAll' }, { icon: 'chevrons-down-up' }),
+    item('Refresh', { type: 'refresh' }, { icon: 'refresh-cw' })
   ]
 }
 

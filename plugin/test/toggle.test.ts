@@ -1,7 +1,8 @@
 // The command that replaces Orca's Source Control toggle. The orca CLI is a
 // fake process runner here: tests never open a real panel.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
-import { orcaCliCandidates, orcaCliRunner, pickOrcaCli, registerPanelToggle, type Runner } from '../src/toggle.ts'
+import { orcaCliCandidates, orcaCliRunner, pickOrcaCli } from '../src/orca-cli.ts'
+import { registerPanelToggle, type Runner } from '../src/toggle.ts'
 import type { ProcessResult } from '../src/git.ts'
 
 const COMMAND = 'changes-panel.toggle'
