@@ -6,8 +6,12 @@
 import type {
   BranchStatus, CommitInput, CommitResult, ProbeResult, RemoteResult, SetCheckedResult, StatusResult, StatusSnapshot
 } from '../src/shared/protocol.ts'
+import { changesMenu, selectionOf, type ChangesAction, type MenuEntry, type Selection } from '../src/shared/context-menu.ts'
 import { checkState, checkedCount, setChecked, toggledValue } from '../src/shared/selection.ts'
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
+import { changelistActions } from './changelists.ts'
+import { isDialogOpen } from './dialog.ts'
+import { closeMenu, isMenuOpen, openMenu, type MenuItem } from './menu.ts'
 import { reportPresence } from './presence.ts'
 
 const POLL_MS = 3000
@@ -22,9 +26,9 @@ const els = {
   expand: $<HTMLButtonElement>('expand'),
   collapse: $<HTMLButtonElement>('collapse'),
   group: $<HTMLButtonElement>('group'),
+  newChangelist: $<HTMLButtonElement>('new-changelist'),
   notice: $<HTMLDivElement>('notice'),
   list: $<HTMLDivElement>('list'),
-  menu: $<HTMLDivElement>('menu'),
   toast: $<HTMLDivElement>('toast'),
   commitZone: $<HTMLDivElement>('commit-zone'),
   counter: $<HTMLSpanElement>('counter'),
@@ -466,28 +470,55 @@ els.group.addEventListener('click', () => {
 
 // ── Context menu ──
 
-type MenuItem = { label: string; run?: () => void } | 'sep'
+const changelists = changelistActions({
+  snapshot: () => state.snapshot,
+  request,
+  wsInput,
+  refresh,
+  toast
+})
 
-function openMenu(x: number, y: number, items: MenuItem[]): void {
-  const menu = els.menu
-  menu.replaceChildren()
-  for (const item of items) {
-    if (item === 'sep') { menu.append(el('div', 'msep')); continue }
-    const mi = el('div', 'mi' + (item.run ? '' : ' dis'), item.label)
-    if (item.run) {
-      const run = item.run
-      mi.addEventListener('click', () => { closeMenu(); run() })
-    }
-    menu.append(mi)
-  }
-  menu.hidden = false
-  const r = menu.getBoundingClientRect()
-  menu.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 4))}px`
-  menu.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height - 4))}px`
+/** Keys of the selected rows. A list so multi-select (#6) plugs in here. */
+function selectedKeys(): string[] {
+  return state.selected ? [state.selected] : []
 }
 
-function closeMenu(): void {
-  els.menu.hidden = true
+function currentSelection(): Selection | null {
+  return state.snapshot ? selectionOf(state.rows, selectedKeys(), state.snapshot) : null
+}
+
+function runAction(a: ChangesAction): void {
+  switch (a.type) {
+    case 'newChangelist': void changelists.create(a.paths); break
+    case 'editChangelist': {
+      const cl = state.snapshot?.changelists.find((c) => c.id === a.id)
+      if (cl) void changelists.edit(cl)
+      break
+    }
+    case 'setActive': void changelists.setActive(a.id); break
+    case 'deleteChangelist': void changelists.remove(a.id); break
+    case 'moveFiles': void changelists.move(a.paths, a.to); break
+    case 'copyPath': {
+      const text = a.paths.join('\n')
+      toast(copyText(text) ? `Copiado: ${text}` : 'No se pudo copiar.')
+      break
+    }
+    case 'expandAll': els.expand.click(); break
+    case 'collapseAll': els.collapse.click(); break
+    case 'refresh': void refresh(); break
+  }
+}
+
+/** Model entries (pure, tested) → menu items with closures. */
+function toItems(entries: MenuEntry<ChangesAction>[]): MenuItem[] {
+  return entries.map((e) => e === 'sep' ? e : {
+    label: e.label,
+    disabled: !e.enabled,
+    shortcut: e.shortcut,
+    detail: e.detail,
+    run: e.action ? () => runAction(e.action!) : undefined,
+    submenu: e.submenu ? toItems(e.submenu) : undefined
+  })
 }
 
 /** Copies inside the user's gesture: async clipboard is blocked in the frame. */
@@ -521,27 +552,37 @@ document.addEventListener('contextmenu', (e) => {
   // Leave editable fields to Orca's own Cut/Copy/Paste menu.
   if (target.closest('textarea, input, [contenteditable="true"]')) return
   e.preventDefault()
+  if (isDialogOpen()) return
+  // Right-click on a row that is not selected makes it the selection (PyCharm).
   const r = rowOf(target.closest<HTMLElement>('.row')?.dataset.key)
-  if (r) { state.selected = r.key; render() }
-  const path = r?.kind === 'file' ? r.file.path : r?.kind === 'dir' ? r.dirPath : undefined
+  if (r && !selectedKeys().includes(r.key)) { state.selected = r.key; render() }
+  els.list.focus()
+  const sel = currentSelection()
+  const items: MenuItem[] = sel && state.snapshot ? toItems(changesMenu(sel, state.snapshot)) : []
   openMenu(e.clientX, e.clientY, [
-    { label: 'Copy Path', run: path ? () => toast(copyText(path) ? `Copiado: ${path}` : 'No se pudo copiar.') : undefined },
-    'sep',
-    { label: 'Expandir todo', run: () => els.expand.click() },
-    { label: 'Colapsar todo', run: () => els.collapse.click() },
-    'sep',
-    { label: 'Refresh', run: () => void refresh() },
+    ...items,
+    ...(items.length ? ['sep' as const] : []),
     { label: 'Probe git / claude', run: () => void runProbe() }
-  ])
+  ], { onClose: () => els.list.focus() })
 })
 
-document.addEventListener('mousedown', (e) => {
-  if (!els.menu.hidden && !els.menu.contains(e.target as Node)) closeMenu()
-})
+// PyCharm shortcuts of this ticket: F2 edits the changelist, Alt+Mayús+M moves.
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeMenu()
+  if (isMenuOpen() || isDialogOpen()) return
+  if ((e.target as HTMLElement).closest('textarea, input, select, [contenteditable="true"]')) return
+  const sel = currentSelection()
+  if (!sel) return
+  if (e.key === 'F2') {
+    e.preventDefault()
+    if (sel.changelist) void changelists.edit(sel.changelist)
+  } else if (e.altKey && e.shiftKey && e.code === 'KeyM') {
+    e.preventDefault()
+    if (sel.tracked.length) void changelists.moveDialog(sel.tracked)
+    else if (sel.unversioned.length) toast('Los archivos sin versionar no se pueden mover a una changelist; añádelos antes a git.')
+  }
 })
-window.addEventListener('blur', closeMenu)
+
+els.newChangelist.addEventListener('click', () => void changelists.create())
 
 // ── Startup ──
 
@@ -559,7 +600,7 @@ orca.on('theme', ({ colorScheme }) => console.warn('[changes] theme ' + colorSch
 orca.on('workspace.changed', (payload: any) => {
   // Frames only see identity:/folder: ids; with none the worker uses the focused workspace.
   const next = payload?.context?.workspaceId ?? null
-  if (next !== state.workspaceId) state.selected = null
+  if (next !== state.workspaceId) { state.selected = null; closeMenu() }
   state.workspaceId = next
   void refresh()
 })
