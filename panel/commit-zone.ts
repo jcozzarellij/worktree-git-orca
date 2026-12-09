@@ -1,6 +1,6 @@
-// Commit zone of the panel: the message box, Amend (prefilled with the last
-// commit's message, src/shared/amend.ts), Commit / Commit and Push, and the
-// AI commit message (✨ / Ctrl+Alt+G). The worker commits the saved commit
+// Commit zone of the panel: the message box, the Commit button and its arrow
+// menu (Commit and Push…, Amend: prefilled with the last commit's message,
+// src/shared/amend.ts), and the AI commit message (✨ / Ctrl+Alt+G). The worker commits the saved commit
 // selection; this module only sends the message and reports the result.
 //
 // The box holds the draft of the workspace shown (src/shared/drafts.ts):
@@ -14,6 +14,7 @@ import { amendOff, amendOn, type AmendDraft } from '../src/shared/amend.ts'
 import { draftOf, parseDrafts, withDraft, type Draft, type Drafts } from '../src/shared/drafts.ts'
 import { failureMessage, failureText, plural, type PanelBridge } from './bridge.ts'
 import { isDialogOpen } from './dialog.ts'
+import { closeMenu, openMenuAt } from './menu.ts'
 import type { Activity, WriteQueue } from './work.ts'
 
 export type CommitZoneDeps = PanelBridge & {
@@ -42,9 +43,7 @@ export function commitZone(deps: CommitZoneDeps) {
   const els = {
     msg: $<HTMLTextAreaElement>('msg'),
     commit: $<HTMLButtonElement>('btn-commit'),
-    commitPush: $<HTMLButtonElement>('btn-push'),
-    amendBox: $<HTMLLabelElement>('amend-box'),
-    amend: $<HTMLSpanElement>('amend'),
+    more: $<HTMLButtonElement>('btn-more'),
     spark: $<HTMLButtonElement>('spark')
   }
   let drafts = loadDrafts()
@@ -102,15 +101,17 @@ export function commitZone(deps: CommitZoneDeps) {
   /** The workspace a request is for: the one shown, named so it cannot change on the way. */
   const target = (key: string) => (key ? { workspaceId: key } : deps.wsInput())
 
+  const pushLabel = () => (amend ? 'Amend and Push…' : 'Commit and Push…')
+
   function render(): void {
     const committing = deps.activity.committing()
-    els.amend.className = 'cb' + (amend ? ' on' : '')
-    els.amend.setAttribute('aria-checked', String(amend))
-    els.commit.textContent = amend ? 'Amend Commit' : 'Commit'
-    els.commitPush.textContent = amend ? 'Amend and Push…' : 'Commit and Push…'
-    els.commit.disabled = els.commitPush.disabled = committing !== null
-    els.commit.classList.toggle('busy', committing === 'commit')
-    els.commitPush.classList.toggle('busy', committing === 'push')
+    els.commit.textContent = committing === 'push' ? pushLabel() : amend ? 'Amend Commit' : 'Commit'
+    els.commit.title = amend
+      ? 'Enmendar el último commit (Ctrl+Enter). Mensaje vacío: conserva el anterior.'
+      : 'Commit de los archivos marcados (Ctrl+Enter)'
+    els.commit.disabled = els.more.disabled = committing !== null
+    els.commit.classList.toggle('busy', committing !== null)
+    els.more.classList.toggle('on', amend)
     const busy = generating.has(shown)
     els.spark.classList.toggle('busy', busy)
     els.spark.title = busy
@@ -276,12 +277,23 @@ export function commitZone(deps: CommitZoneDeps) {
     true
   )
   els.commit.addEventListener('click', () => void commit())
-  els.commitPush.addEventListener('click', () => void commit(true))
-  els.amendBox.addEventListener('click', (e) => {
-    e.preventDefault()
+  els.more.addEventListener('click', () => {
     if (deps.activity.committing()) return
-    setAmend(!amend)
+    openMenuAt(els.more.parentElement!.getBoundingClientRect(), [
+      {
+        label: pushLabel(),
+        icon: 'arrow-up',
+        run: () => void commit(true)
+      },
+      'sep',
+      {
+        label: 'Amend',
+        checked: amend,
+        run: () => { if (!deps.activity.committing()) setAmend(!amend) }
+      }
+    ], { onClose: () => els.more.focus() })
   })
+  deps.activity.onChange(() => { if (deps.activity.committing()) closeMenu() })
   els.msg.addEventListener('input', saveShown)
   els.msg.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {

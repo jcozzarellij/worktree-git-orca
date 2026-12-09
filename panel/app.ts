@@ -14,14 +14,15 @@ import { failureText, request, type PanelBridge, type ToastAction, type ToastKin
 import { changelistActions } from './changelists.ts'
 import { commitZone } from './commit-zone.ts'
 import { isDialogOpen } from './dialog.ts'
-import { diffView } from './diff-view.ts'
 import { fileActions } from './file-actions.ts'
+import { iconSpan, paintStaticIcons } from './icons.ts'
 import { closeMenu, isMenuOpen } from './menu.ts'
 import { reportPresence } from './presence.ts'
 import { remoteSync } from './remote-sync.ts'
 import { settingsView } from './settings-view.ts'
 import { wireShortcuts } from './shortcuts.ts'
 import { activity, writeQueue } from './work.ts'
+import './tooltip.ts'
 
 const POLL_MS = 3000
 const VIEW_KEY = 'changes.view.v1'
@@ -77,46 +78,10 @@ const state = {
   selectionVersion: 0
 }
 
-// ── Icons (static markup only) ──
-
-const SVG_NS = 'http://www.w3.org/2000/svg'
-const ICON = {
-  chev: '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.5 2l3 3-3 3"/></svg>',
-  folder: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.3 1.5H13c.7 0 1.2.5 1.2 1.2v6.1c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2z"/></svg>'
-}
-const EXT_COLOR: Record<string, string> = {
-  py: '#4b8bbe', js: '#e5c07b', ts: '#4f8fdc', tsx: '#4f8fdc', md: '#7aa2c7', json: '#d19a66', csv: '#7fb47f',
-  txt: '#9a9a9a', log: '#9a9a9a', yml: '#c678dd', yaml: '#c678dd', toml: '#c678dd', rs: '#de8a5a', html: '#e06c4f', css: '#5aa0de'
-}
-
-function fileIcon(path: string): SVGSVGElement {
-  const dot = path.lastIndexOf('.')
-  const ext = dot > path.lastIndexOf('/') ? path.slice(dot + 1).toLowerCase() : ''
-  const color = EXT_COLOR[ext] ?? '#9a9a9a'
-  const svg = document.createElementNS(SVG_NS, 'svg')
-  svg.setAttribute('width', '14'); svg.setAttribute('height', '14'); svg.setAttribute('viewBox', '0 0 16 16')
-  const page = document.createElementNS(SVG_NS, 'path')
-  page.setAttribute('d', 'M3.5 1.5h6l3 3v10h-9z'); page.setAttribute('fill', 'none')
-  page.setAttribute('stroke', color); page.setAttribute('stroke-width', '1.2')
-  const label = document.createElementNS(SVG_NS, 'text')
-  label.setAttribute('x', '8'); label.setAttribute('y', '12.2'); label.setAttribute('text-anchor', 'middle')
-  label.setAttribute('font-size', '5.6'); label.setAttribute('font-family', 'sans-serif'); label.setAttribute('font-weight', '700')
-  label.setAttribute('fill', color)
-  label.textContent = ext.slice(0, 2)
-  svg.append(page, label)
-  return svg
-}
-
 function el(tag: string, cls?: string, text?: string): HTMLElement {
   const n = document.createElement(tag)
   if (cls) n.className = cls
   if (text !== undefined) n.textContent = text
-  return n
-}
-
-function iconSpan(cls: string, markup: string): HTMLElement {
-  const n = el('span', cls)
-  n.innerHTML = markup // static constants only
   return n
 }
 
@@ -143,7 +108,7 @@ function rowEl(r: Row, checked: ReadonlySet<string>, selected: ReadonlySet<strin
   if (r.kind === 'group') {
     row.classList.add('g')
     if (!r.count) row.classList.add('empty')
-    row.append(iconSpan('chev' + (r.count ? '' : ' none') + (r.open ? ' open' : ''), ICON.chev))
+    row.append(iconSpan('chev' + (r.count ? '' : ' none') + (r.open ? ' open' : ''), 'chevron-right', 14))
     if (r.count) row.append(checkboxEl(r, checked))
     row.append(el('span', 'name' + (r.unversioned ? ' f-U' : ''), r.name))
     if (r.active) row.append(el('span', 'act', 'activa'))
@@ -154,9 +119,9 @@ function rowEl(r: Row, checked: ReadonlySet<string>, selected: ReadonlySet<strin
   if (r.kind === 'dir') {
     row.classList.add('dir')
     row.title = r.dirPath
-    row.append(iconSpan('chev' + (r.open ? ' open' : ''), ICON.chev))
+    row.append(iconSpan('chev' + (r.open ? ' open' : ''), 'chevron-right', 14))
     row.append(checkboxEl(r, checked))
-    row.append(iconSpan('ico', ICON.folder))
+    row.append(iconSpan('ico', r.open ? 'folder-open' : 'folder', 15))
     row.append(el('span', 'name', r.name))
     row.append(el('span', 'count', String(r.count)))
     return row
@@ -167,7 +132,7 @@ function rowEl(r: Row, checked: ReadonlySet<string>, selected: ReadonlySet<strin
   row.title = f.origPath ? `${f.origPath} → ${f.path}` : f.path
   row.append(el('span', 'chev none'))
   row.append(checkboxEl(r, checked))
-  const ico = el('span', 'ico'); ico.append(fileIcon(f.path)); row.append(ico)
+  row.append(iconSpan(`ico ${cls}`, 'file', 15))
   row.append(el('span', `name ${cls}`, r.name))
   row.append(el('span', 'hint', r.hint))
   if (f.status !== '?') {
@@ -355,12 +320,54 @@ function rowOf(key: string | undefined): Row | undefined {
   return key ? state.rows.find((r) => r.key === key) : undefined
 }
 
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+/** How long the rows of a closing folder take to fade out (see .row.leave). */
+const LEAVE_MS = 110
+let closing: string | null = null
+
+const rowNode = (key: string) => Array.from(els.list.querySelectorAll<HTMLElement>('.row')).find((n) => n.dataset.key === key)
+
+/** The rows under the row at `index` (deeper than it, up to its next sibling). */
+function rowsUnder(index: number): HTMLElement[] {
+  const nodes = Array.from(els.list.querySelectorAll<HTMLElement>('.row'))
+  const depth = state.rows[index].depth
+  const out: HTMLElement[] = []
+  for (let i = index + 1; i < state.rows.length && state.rows[i].depth > depth; i++) if (nodes[i]) out.push(nodes[i])
+  return out
+}
+
+/** Expands or collapses a folder or changelist, animated as Orca's explorer does. */
 function toggleOpen(r: Row): void {
-  if (r.kind === 'file') return
-  if (r.open) state.view.collapsed.add(r.key)
-  else state.view.collapsed.delete(r.key)
+  if (r.kind === 'file' || closing === r.key) return
+  const index = state.rows.findIndex((x) => x.key === r.key)
+  if (r.open) {
+    const leaving = index >= 0 ? rowsUnder(index) : []
+    const finish = () => {
+      if (closing !== r.key) return
+      closing = null
+      state.view.collapsed.add(r.key)
+      saveView()
+      render()
+    }
+    closing = r.key
+    if (reducedMotion.matches || !leaving.length) { finish(); return }
+    const node = rowNode(r.key)
+    node?.querySelector('.chev')?.classList.remove('open')
+    const ico = node?.querySelector<HTMLElement>('.ico')
+    if (ico) ico.replaceWith(iconSpan('ico', 'folder', 15))
+    for (const n of leaving) n.classList.add('leave')
+    window.setTimeout(finish, LEAVE_MS)
+    return
+  }
+  state.view.collapsed.delete(r.key)
   saveView()
   render()
+  if (reducedMotion.matches) return
+  // The row was drawn again already open: turn its chevron from closed, and fade its rows in.
+  const chev = rowNode(r.key)?.querySelector('.chev')
+  if (chev) { chev.classList.remove('open'); void (chev as HTMLElement).offsetWidth; chev.classList.add('open') }
+  const at = state.rows.findIndex((x) => x.key === r.key)
+  if (at >= 0) rowsUnder(at).forEach((n, i) => { n.style.setProperty('--i', String(Math.min(i, 8))); n.classList.add('enter') })
 }
 
 /** Brings the current row into view after keyboard navigation. */
@@ -395,17 +402,17 @@ function paintSelection(): void {
 els.list.addEventListener('dblclick', (e) => {
   const r = rowOf((e.target as HTMLElement).closest<HTMLElement>('.row')?.dataset.key)
   if (!r || (e.target as HTMLElement).closest('.chev, .cb')) return
-  if (r.kind === 'file') void diff.open(r.file.path)
+  if (r.kind === 'file') void fileOps.showDiff(r.file.path)
   else toggleOpen(r)
 })
 
-// Enter on a file row shows its diff (Show Diff, #8).
+// Enter on a file row shows its diff in Orca (Show Diff, #8, #14).
 els.list.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || isMenuOpen() || isDialogOpen()) return
   const r = rowOf(state.sel.lead ?? undefined)
   if (r?.kind !== 'file') return
   e.preventDefault()
-  void diff.open(r.file.path)
+  void fileOps.showDiff(r.file.path)
 })
 
 const ARROWS: Record<string, Arrow> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
@@ -511,7 +518,6 @@ els.group.addEventListener('click', () => {
 
 const changelists = changelistActions({ ...bridge, snapshot: () => state.snapshot })
 const fileOps = fileActions(bridge)
-const diff = diffView({ ...bridge, onClose: () => els.list.focus() })
 
 function runAction(a: ChangesAction): void {
   switch (a.type) {
@@ -531,7 +537,8 @@ function runAction(a: ChangesAction): void {
       toast(copyText(text) ? `Copiado: ${text}` : 'No se pudo copiar.')
       break
     }
-    case 'showDiff': void diff.open(a.path); break
+    case 'showDiff': void fileOps.showDiff(a.path); break
+    case 'openDifftool': void fileOps.openDifftool(a.path); break
     case 'commitFiles': commitFiles(a.paths); break
     case 'rollback': void fileOps.rollback(a.paths); break
     case 'deleteFiles': void fileOps.remove(a.paths); break
@@ -569,10 +576,9 @@ wireShortcuts({
     if (!snap) return null
     // Actions apply to every selected row, in tree order.
     const sel = selectionOf(state.rows, state.sel.keys, snap)
-    return { sel, entries: changesMenu(sel, snap) }
+    return { sel, entries: changesMenu(sel, snap, { difftool: snap.difftool }) }
   },
   runAction,
-  diff,
   toast
 })
 
@@ -584,11 +590,12 @@ els.newChangelist.addEventListener('click', () => void changelists.create())
 orca.on('workspace.changed', ({ context }) => {
   // Frames only see identity:/folder: ids; with none the worker uses the focused workspace.
   const next = context?.workspaceId ?? null
-  if (next !== state.workspaceId) { state.sel = emptySelection(); closeMenu(); diff.close() }
+  if (next !== state.workspaceId) { state.sel = emptySelection(); closeMenu() }
   state.workspaceId = next
   void refresh()
 })
 
+paintStaticIcons()
 reportPresence()
 render()
 void refresh()

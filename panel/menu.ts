@@ -3,8 +3,12 @@
 // item, or below it in a narrow panel: see src/shared/menu-placement.ts), and
 // keyboard driven (↑ ↓ → ← Enter Esc). Items carry closures;
 // the panel builds them from the pure model in src/shared/context-menu.ts.
-// Styles live in index.html (.menu, .mi, .msep).
+// Looks like Orca's menus: an icon column, shortcuts on the right, destructive
+// items in red, and a short entry animation. Styles live in index.html
+// (.menu, .mi, .msep).
 import { MENU_MARGIN as MARGIN, placeSubmenu } from '../src/shared/menu-placement.ts'
+import { iconMarkup, type IconName } from './icons.ts'
+import { hideTooltip } from './tooltip.ts'
 
 export type MenuItem =
   | {
@@ -12,6 +16,11 @@ export type MenuItem =
       disabled?: boolean
       shortcut?: string
       detail?: string
+      icon?: IconName
+      /** Destructive: drawn in the destructive colour. */
+      danger?: boolean
+      /** A toggle that is on: a check mark takes the icon's place. */
+      checked?: boolean
       run?: () => void
       submenu?: MenuItem[]
     }
@@ -35,11 +44,29 @@ export function closeMenu(): void {
 
 /** Opens the menu with its top-left corner at (x, y), moved to fit the window. */
 export function openMenu(x: number, y: number, items: MenuItem[], options: { onClose?: () => void } = {}): void {
+  show(items, options, (menu) => place(menu, x, y))
+}
+
+/**
+ * Opens the menu by a control (a split button's arrow): below it when it fits,
+ * else above, its right edge on the control's right edge.
+ */
+export function openMenuAt(anchor: DOMRect, items: MenuItem[], options: { onClose?: () => void } = {}): void {
+  show(items, options, (menu) => {
+    const r = sizeOf(menu)
+    const below = anchor.bottom + 4 + r.height <= innerHeight - MARGIN
+    menu.style.transformOrigin = below ? 'top right' : 'bottom right'
+    place(menu, anchor.right - r.width, below ? anchor.bottom + 4 : anchor.top - 4 - r.height)
+  })
+}
+
+function show(items: MenuItem[], options: { onClose?: () => void }, position: (menu: HTMLElement) => void): void {
   closeMenu()
+  hideTooltip()
   onClosed = options.onClose
   root = buildMenu(items)
   document.body.append(root)
-  place(root, x, y)
+  position(root)
   root.focus()
 }
 
@@ -58,15 +85,20 @@ function buildMenu(items: MenuItem[]): HTMLDivElement {
     }
     const enabled = !it.disabled && (it.run !== undefined || (it.submenu?.length ?? 0) > 0)
     const mi = document.createElement('div')
-    mi.className = 'mi' + (enabled ? '' : ' dis') + (it.submenu ? ' has-sub' : '')
-    mi.setAttribute('role', 'menuitem')
+    mi.className = 'mi' + (enabled ? '' : ' dis') + (it.submenu ? ' has-sub' : '') + (it.danger ? ' danger' : '')
+    mi.setAttribute('role', it.checked === undefined ? 'menuitem' : 'menuitemcheckbox')
+    if (it.checked !== undefined) mi.setAttribute('aria-checked', String(it.checked))
     if (!enabled) mi.setAttribute('aria-disabled', 'true')
+    const ico = span('mico', '')
+    const glyph: IconName | undefined = it.checked ? 'check' : it.checked === false ? undefined : it.icon
+    if (glyph) ico.innerHTML = iconMarkup(glyph, 14) // static markup
+    mi.append(ico)
     const label = document.createElement('span')
     label.className = 'ml'
     label.textContent = it.label
     mi.append(label)
     if (it.detail) mi.append(span('md', it.detail))
-    if (it.submenu) mi.append(span('mk', '›'))
+    if (it.submenu) { const k = span('mk', ''); k.innerHTML = iconMarkup('chevron-right', 13); mi.append(k) }
     else if (it.shortcut) mi.append(span('mk', it.shortcut))
 
     if (enabled && it.submenu) {
@@ -100,9 +132,18 @@ function span(cls: string, text: string): HTMLSpanElement {
   return s
 }
 
+/**
+ * A menu's laid-out size. Not getBoundingClientRect: while the entry animation
+ * scales the menu down, that reports it smaller than it ends up, and the menu
+ * would be placed partly outside the frame.
+ */
+function sizeOf(menu: HTMLElement): { width: number; height: number } {
+  return { width: menu.offsetWidth, height: menu.offsetHeight }
+}
+
 /** Clamps the menu inside the window. */
 function place(menu: HTMLElement, x: number, y: number): void {
-  const r = menu.getBoundingClientRect()
+  const r = sizeOf(menu)
   menu.style.left = `${Math.max(MARGIN, Math.min(x, innerWidth - r.width - MARGIN))}px`
   menu.style.top = `${Math.max(MARGIN, Math.min(y, innerHeight - r.height - MARGIN))}px`
 }
@@ -116,7 +157,7 @@ function openSub(mi: HTMLElement): void {
   const sub = subOf(mi)
   if (!sub || mi.classList.contains('open')) return
   mi.classList.add('open')
-  const size = sub.getBoundingClientRect()
+  const size = sizeOf(sub)
   const pos = placeSubmenu(mi.getBoundingClientRect(), size, { width: innerWidth, height: innerHeight })
   sub.style.left = `${pos.left}px`
   sub.style.top = `${pos.top}px`

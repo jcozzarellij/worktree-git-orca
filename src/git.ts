@@ -60,7 +60,12 @@ export function runProcess(
 
 /** Human-readable form of a git command line, for error notices. */
 export function formatGitCommand(args: string[]): string {
-  return ['git', ...GIT_PREFIX, ...args].map((a) => (/[\s"]/.test(a) ? JSON.stringify(a) : a)).join(' ')
+  return formatCommand('git', [...GIT_PREFIX, ...args])
+}
+
+/** A command line as a notice shows it: arguments with spaces or quotes quoted. */
+export function formatCommand(program: string, args: string[]): string {
+  return [program, ...args].map((a) => (/[\s"]/.test(a) ? JSON.stringify(a) : a)).join(' ')
 }
 
 /** Runs git in `cwd`; resolves with the raw result, never rejects. */
@@ -130,4 +135,12 @@ export async function gitWithPaths(cwd: string, gitDir: string, args: string[], 
   } finally {
     rmSync(file, { force: true })
   }
+}
+
+/** A git difftool is configured (otherwise `git difftool` falls back to vimdiff). */
+export async function difftoolConfigured(top: string, signal?: AbortSignal): Promise<{ gui: boolean } | null> {
+  const get = async (key: string) => (await runGit(top, ['config', '--get', key], signal)).stdout.trim()
+  if (await get('diff.tool')) return { gui: false }
+  if (await get('diff.guitool')) return { gui: true }
+  return null
 }

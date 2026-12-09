@@ -13,7 +13,6 @@ export type ShortcutDeps = {
   /** The current selection and its menu entries; null with no status yet. */
   menu: () => { sel: Selection; entries: MenuEntry<ChangesAction>[] } | null
   runAction: (action: ChangesAction) => void
-  diff: { isOpen: () => boolean; close: () => void }
   toast: (text: string) => void
 }
 
@@ -28,6 +27,8 @@ export function wireShortcuts(deps: ShortcutDeps): void {
       disabled: !e.enabled,
       shortcut: e.shortcut,
       detail: e.detail,
+      icon: e.icon,
+      danger: e.danger,
       // An entry with a submenu opens it on click; its action is for the shortcut.
       run: e.action && !e.submenu ? () => deps.runAction(e.action!) : undefined,
       submenu: e.submenu ? toItems(e.submenu) : undefined
@@ -39,7 +40,7 @@ export function wireShortcuts(deps: ShortcutDeps): void {
     // Leave editable fields to Orca's own Cut/Copy/Paste menu.
     if (target.closest('textarea, input, [contenteditable="true"]')) return
     e.preventDefault()
-    if (isDialogOpen() || deps.diff.isOpen()) return
+    if (isDialogOpen()) return
     deps.selectRowAt(target)
     deps.list.focus()
     const items = toItems(deps.menu()?.entries ?? [])
@@ -48,11 +49,6 @@ export function wireShortcuts(deps: ShortcutDeps): void {
   })
 
   document.addEventListener('keydown', (e) => {
-    // The diff view handles its own keys; Esc here covers focus lost to the page.
-    if (deps.diff.isOpen()) {
-      if (e.key === 'Escape' && !isDialogOpen()) { e.preventDefault(); deps.diff.close() }
-      return
-    }
     if (isMenuOpen() || isDialogOpen()) return
     if ((e.target as HTMLElement).closest(EDITABLE)) return
     const shortcut = shortcutOf(e)

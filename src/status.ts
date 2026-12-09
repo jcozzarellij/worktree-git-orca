@@ -1,7 +1,7 @@
 // `status` handler: the snapshot of local changes of a workspace, with the
 // changelist state reconciled against it and saved in the worktree's git-dir.
 import { gitDirOf, updateChangelistState } from './changelist-store.ts'
-import { git } from './git.ts'
+import { difftoolConfigured, git } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
 import { reconcile } from './shared/changelists.ts'
 import { parseNumstatZ, parsePorcelainV2, type LineCounts, type PorcelainStatus } from './shared/porcelain.ts'
@@ -32,9 +32,10 @@ export async function statusHandler(_input: unknown, ctx: HandlerContext): Promi
   const workspace = await ctx.workspace()
   const root = await ctx.repoTop()
   const status = await readStatus(root, ctx.signal)
-  const [counts, gitDir] = await Promise.all([
+  const [counts, gitDir, difftool] = await Promise.all([
     readLineCounts(root, status.branch?.oid ? 'HEAD' : EMPTY_TREE, ctx.signal),
-    gitDirOf(root, ctx.signal)
+    gitDirOf(root, ctx.signal),
+    difftoolConfigured(root, ctx.signal)
   ])
   const state = updateChangelistState(gitDir, (s) => reconcile(s, status.files))
 
@@ -55,6 +56,7 @@ export async function statusHandler(_input: unknown, ctx: HandlerContext): Promi
     files,
     changelists: state.changelists,
     activeId: state.activeId,
-    checked: state.checked
+    checked: state.checked,
+    difftool: difftool !== null
   }
 }
