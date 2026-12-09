@@ -5,15 +5,14 @@
 import { GitError, formatGitCommand, git, runGit } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
 import type { BranchStatus, RemoteResult } from './shared/protocol.ts'
-import { readStatus } from './status.ts'
+import { branchOf, readStatus } from './status.ts'
 
 /** PyCharm's fetch, without `-c credential.helper=` so the user's helper is used. */
 export const FETCH_ARGS = ['-c', 'log.showSignature=false', 'fetch', 'origin', '--recurse-submodules=no', '--progress', '--prune']
 
 /** Branch name, upstream and ↑/↓ of the repository containing `cwd`. */
 export async function readBranch(cwd: string, signal?: AbortSignal): Promise<BranchStatus> {
-  const b = (await readStatus(cwd, signal)).branch
-  return { name: b?.head ?? null, upstream: b?.upstream ?? null, ahead: b?.ahead ?? 0, behind: b?.behind ?? 0 }
+  return branchOf(await readStatus(cwd, signal))
 }
 
 export async function fetchHandler(_input: unknown, ctx: HandlerContext): Promise<RemoteResult> {
