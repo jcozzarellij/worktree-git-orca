@@ -209,7 +209,7 @@ els.refresh.addEventListener('click', () => void refresh())
 function selfReport(): void {
   const cs = getComputedStyle(document.documentElement)
   const vars: Record<string, string> = {}
-  for (const n of ['--orca-background', '--orca-foreground', '--orca-primary', '--orca-border', '--orca-font-sans', '--orca-font-mono']) {
+  for (const n of ['--orca-background','--orca-card','--orca-popover','--orca-secondary','--orca-muted','--orca-accent','--orca-input','--orca-border','--orca-foreground','--orca-muted-foreground']) {
     vars[n] = cs.getPropertyValue(n).trim()
   }
   console.warn('[changes] panel ready ' + JSON.stringify({ api: orca.api, htmlClass: document.documentElement.className, vars }))
