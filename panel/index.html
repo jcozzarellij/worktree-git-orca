@@ -4,14 +4,15 @@
 <meta charset="utf-8" />
 <style>
 /* Orca injects the --orca-* tokens and the light/dark class on <html>.
-   Never declare --orca-* here: only read them (fallbacks are for a bare browser). */
+   Never declare --orca-* here: only read them (fallbacks are for a bare browser).
+   The panel surface is --orca-card, like Orca's native sidebar. */
 :root {
-  --st-a: #6aab73; --st-m: #6f9fef; --st-d: #8a8a8a; --st-u: #d4785f;
-  --sel: #2c3a55; --row-h: 22px;
+  --st-a: #6aab73; --st-m: #6f9fef; --st-d: #8a8a8a; --st-u: #d4785f; --st-add: #6aab73; --st-del: #e06c63;
+  --sel: #2c3a55; --sel-blur: #2a2d33; --row-h: 22px;
 }
 html.light {
-  --st-a: #2f8a3e; --st-m: #2c62c9; --st-d: #7a7a7a; --st-u: #b5482c;
-  --sel: #d6e2fb;
+  --st-a: #2f8a3e; --st-m: #2c62c9; --st-d: #7a7a7a; --st-u: #b5482c; --st-add: #2f8a3e; --st-del: #c33b33;
+  --sel: #d6e2fb; --sel-blur: #e6e9ef;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -25,14 +26,19 @@ body {
 button { font: inherit; color: inherit; }
 svg { display: block; }
 
-.hdr { padding: 10px 12px 6px; display: flex; align-items: center; gap: 8px; min-width: 0; }
-.hdr .ws { font-weight: 600; font-size: 12.5px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
-.hdr .count { color: var(--orca-muted-foreground, #8f8f8f); font-size: 12px; flex: none; }
+.hdr { padding: 10px 12px 4px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.branch { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; min-width: 0; flex: 1; }
+.branch b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.branch .ws { color: var(--orca-muted-foreground, #8f8f8f); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.sync { display: flex; gap: 8px; color: var(--orca-muted-foreground, #8f8f8f); font: 12px var(--orca-font-mono, monospace); flex: none; }
+.sync .hot { color: var(--orca-primary, #86a8f5); }
+.toolbar { display: flex; align-items: center; gap: 2px; padding: 2px 8px 6px; border-bottom: 1px solid var(--orca-border, #2d2d2d); }
 .tb { width: 26px; height: 26px; border: 0; background: none; border-radius: 6px; display: grid; place-items: center;
   color: var(--orca-muted-foreground, #8f8f8f); cursor: pointer; flex: none; }
 .tb:hover { background: var(--orca-accent, #2b2d31); color: var(--orca-foreground, #e4e4e4); }
+.tb.on { color: var(--orca-primary, #86a8f5); }
 .tb.busy svg { animation: spin .9s linear infinite; }
+.tb-sep { width: 1px; height: 16px; background: var(--orca-border, #2d2d2d); margin: 0 4px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .notice { margin: 6px 10px; padding: 8px 10px; border-radius: var(--orca-radius, 7px); font-size: 12px;
@@ -42,17 +48,30 @@ svg { display: block; }
   color: var(--orca-muted-foreground, #8f8f8f); white-space: pre-wrap; word-break: break-all; }
 .notice[hidden] { display: none; }
 
-.list { flex: 1; overflow: auto; padding: 4px 0; outline: none; user-select: none;
-  border-top: 1px solid var(--orca-border, #2d2d2d); }
-.row { height: var(--row-h); display: flex; align-items: center; gap: 6px; padding: 0 10px; white-space: nowrap; cursor: default; }
+.list { flex: 1; overflow: auto; padding: 4px 0; outline: none; user-select: none; }
+.row { height: var(--row-h); display: flex; align-items: center; gap: 5px; white-space: nowrap; cursor: default;
+  padding-right: 10px; padding-left: calc(6px + var(--d, 0) * 16px); min-width: 0; }
 .row:hover { background: color-mix(in srgb, var(--orca-accent, #2b2d31) 60%, transparent); }
-.row.sel { background: var(--sel); }
-.st { width: 12px; text-align: center; font: 700 11px var(--orca-font-mono, monospace); flex: none; }
-.name { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: none; max-width: 70%; }
-.hint { color: var(--orca-muted-foreground, #8f8f8f); font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
-.s-A { color: var(--st-a); } .s-M, .s-R { color: var(--st-m); }
-.s-D { color: var(--st-d); } .name.s-D { text-decoration: line-through; } .s-U { color: var(--st-u); }
-.empty-state { padding: 30px 16px; text-align: center; color: var(--orca-muted-foreground, #8f8f8f); font-size: 12px; }
+.row.sel { background: var(--sel-blur); }
+.list:focus .row.sel { background: var(--sel); }
+.chev { width: 14px; height: 14px; display: grid; place-items: center; color: var(--orca-muted-foreground, #8f8f8f); flex: none; transition: transform .12s; }
+.chev.open { transform: rotate(90deg); }
+.chev.none { visibility: hidden; }
+.ico { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--orca-muted-foreground, #8f8f8f); }
+.name { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.hint { color: var(--orca-muted-foreground, #8f8f8f); font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 0; }
+.count { color: var(--orca-muted-foreground, #8f8f8f); font-size: 11px; flex: none; }
+.meta { margin-left: auto; display: flex; gap: 6px; font: 11px var(--orca-font-mono, monospace); flex: none; padding-left: 8px; }
+.meta .a { color: var(--st-add); } .meta .d { color: var(--st-del); }
+.st { width: 10px; text-align: center; font-weight: 700; }
+.row.g { font-weight: 600; margin-top: 2px; }
+.row.g .count { font-weight: 400; font-size: 12px; }
+.row.g .act { font: 500 10px var(--orca-font-mono, monospace); color: var(--orca-primary, #86a8f5); flex: none;
+  border: 1px solid color-mix(in srgb, var(--orca-primary, #86a8f5) 45%, transparent); border-radius: 999px; padding: 0 6px; }
+.row.g.empty .name { color: var(--orca-muted-foreground, #8f8f8f); font-weight: 500; }
+.f-A { color: var(--st-a); } .f-M, .f-R { color: var(--st-m); }
+.f-D { color: var(--st-d); } .name.f-D { text-decoration: line-through; } .f-U { color: var(--st-u); }
+.empty-state { padding: 24px 16px; text-align: center; color: var(--orca-muted-foreground, #8f8f8f); font-size: 12px; }
 
 .menu { position: fixed; z-index: 50; min-width: 200px; background: var(--orca-popover, #232323);
   color: var(--orca-popover-foreground, #e8e8e8); border: 1px solid var(--orca-border, #2d2d2d);
@@ -71,10 +90,26 @@ svg { display: block; }
 </head>
 <body>
   <div class="hdr">
-    <span class="ws" id="ws">…</span>
-    <span class="count" id="count"></span>
+    <div class="branch" id="branch-box">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="4.5" cy="3.5" r="1.6"/><circle cx="4.5" cy="12.5" r="1.6"/><circle cx="11.5" cy="5" r="1.6"/><path d="M4.5 5.1v5.8M11.5 6.6c0 3.2-7 2.4-7 4.3"/></svg>
+      <b id="branch">…</b>
+      <span class="ws" id="ws"></span>
+    </div>
+    <div class="sync" id="sync"></div>
+  </div>
+  <div class="toolbar">
     <button class="tb" id="refresh" title="Refresh">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3h-3"/></svg>
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M12.5 1.8v2.8H9.7"/></svg>
+    </button>
+    <span class="tb-sep"></span>
+    <button class="tb" id="expand" title="Expandir todo">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4.5 6L8 2.5 11.5 6M4.5 10L8 13.5 11.5 10"/></svg>
+    </button>
+    <button class="tb" id="collapse" title="Colapsar todo">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4.5 2.5L8 6l3.5-3.5M4.5 13.5L8 10l3.5 3.5"/></svg>
+    </button>
+    <button class="tb" id="group" title="Agrupar por directorio">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.3 1.5H13c.7 0 1.2.5 1.2 1.2v6.1c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2z"/></svg>
     </button>
   </div>
   <div class="notice" id="notice" hidden></div>
