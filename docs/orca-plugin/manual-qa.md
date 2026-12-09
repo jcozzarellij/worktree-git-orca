@@ -20,7 +20,7 @@ Run in Orca on a throwaway repo (commits and pushes are real). Items marked ⏳ 
 - [ ] Ctrl/Shift+click; drag files to another changelist with highlight; arrows, Shift+arrows, Space, ←/→.
 
 ## File actions (#7)
-- [ ] Rollback (Ctrl+Alt+Z) for M, D, R and A; Delete (Supr); Add to VCS (Alt+Shift+A); Copy Path relative/absolute; F4 with spaces and ñ; Commit Files….
+- [ ] Rollback (Ctrl+Alt+Z) for M, D, R and A; Delete (Supr); Add to VCS (Alt+Shift+A); Copy Path and Copy Relative Path; F4 with spaces and ñ; Commit Files….
 
 ## Diff (#8, #14)
 - [ ] Show Diff (menu, Ctrl+D, Enter, double-click) opens Orca's own diff tab and focuses it, for a modified file, an unversioned file and a file whose changes are all staged (staged view, not empty); double-click on a folder toggles it.
@@ -29,7 +29,7 @@ Run in Orca on a throwaway repo (commits and pushes are real). Items marked ⏳ 
 ## Native look (#14)
 - [ ] Icons match Orca's explorer; a folder shows the open icon while expanded and the closed one while collapsed.
 - [ ] Expanding and collapsing animate (chevron turns, rows fade); hover fades on rows and toolbar buttons.
-- [ ] Right-click on a row at the far right edge: the menu and its Copy Path / Move submenus stay fully inside the panel; Rollback and Delete in red; every item has an icon.
+- [ ] Right-click on a row at the far right edge: the menu and its Move submenu stay fully inside the panel; Rollback and Delete in red; every item has an icon.
 - [ ] Tooltips on toolbar, ✨, ⚙ and the Commit arrow look like Orca's pill, and none shows over an open menu.
 - [ ] Toasts: icon per kind, × on hover, at most 3 stacked; the pointer over them pauses the countdown; "Generando…" turns into its result in place.
 - [ ] Fetch and Pull flash ↑/↓ instead of a toast (a branch without upstream gets an info toast); changelist create, edit, move, set active and delete show no success toast.

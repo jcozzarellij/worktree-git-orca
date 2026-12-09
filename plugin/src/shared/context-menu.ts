@@ -138,15 +138,9 @@ export function changesMenu(sel: Selection, input: TreeInput, options: MenuOptio
       ? [item('Open in Difftool', first !== undefined ? { type: 'openDifftool', path: first } : undefined, { icon: 'external-link' })]
       : []),
     item('Jump to Source', act('jumpToSource', onDisk), { shortcut: 'F4', icon: 'file-code' }),
-    {
-      label: 'Copy Path',
-      icon: 'copy',
-      enabled: copyPaths.length > 0,
-      submenu: copyPaths.length ? [
-        item('Ruta relativa al repositorio', { type: 'copyPath', paths: copyPaths, absolute: false }, { icon: 'copy' }),
-        item('Ruta absoluta', { type: 'copyPath', paths: copyPaths, absolute: true }, { icon: 'copy' })
-      ] : undefined
-    },
+    // Two plain actions, as Orca's explorer has them (Copiar ruta / Copiar ruta relativa).
+    item('Copy Path', copyPaths.length ? { type: 'copyPath', paths: copyPaths, absolute: true } : undefined, { icon: 'copy' }),
+    item('Copy Relative Path', copyPaths.length ? { type: 'copyPath', paths: copyPaths, absolute: false } : undefined, { icon: 'copy' }),
     item('Delete…', act('deleteFiles', onDisk), { shortcut: 'Supr', icon: 'trash', danger: true }),
     item('Add to VCS', act('addToVcs', sel.unversioned.map((f) => f.path)), { shortcut: 'Alt+Mayús+A', icon: 'file-plus' }),
     'sep',
