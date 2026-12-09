@@ -16,6 +16,7 @@ import { changelistActions } from './changelists.ts'
 import { isDialogOpen } from './dialog.ts'
 import { closeMenu, isMenuOpen, openMenu, type MenuItem } from './menu.ts'
 import { reportPresence } from './presence.ts'
+import { settingsView } from './settings-view.ts'
 
 const POLL_MS = 3000
 const VIEW_KEY = 'changes.view.v1'
@@ -477,8 +478,8 @@ async function generateMessage(): Promise<void> {
 }
 
 els.spark.addEventListener('click', () => void generateMessage())
-// The instructions config view arrives with ticket #11.
-els.gear.addEventListener('click', () => toast('La configuración de las instrucciones de commit llega en el siguiente ticket (#11).'))
+const settings = settingsView({ request, wsInput, toast })
+els.gear.addEventListener('click', () => void settings.open())
 document.addEventListener(
   'keydown',
   (e) => {

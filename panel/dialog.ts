@@ -38,6 +38,22 @@ export function isDialogOpen(): boolean {
   return current !== null
 }
 
+/**
+ * Shows a modal <dialog> built elsewhere (e.g. the ⚙ settings view) and counts
+ * it as the open dialog, so panel shortcuts stay off while it is up. It is
+ * removed from the page when it closes.
+ */
+export function showModal(dlg: HTMLDialogElement): void {
+  current?.close('cancel')
+  dlg.addEventListener('close', () => {
+    dlg.remove()
+    if (current === dlg) current = null
+  })
+  document.body.append(dlg)
+  current = dlg
+  dlg.showModal()
+}
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const n = document.createElement(tag)
   if (cls) n.className = cls
