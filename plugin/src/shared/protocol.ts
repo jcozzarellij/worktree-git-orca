@@ -81,3 +81,17 @@ export type CommitInput = { workspaceId?: string; message: string }
 
 /** A commit made from the commit selection. */
 export type CommitResult = Result<{ hash: string; files: string[] }>
+
+/**
+ * generateMessage input. `hint` is what the message box held; `id` names the
+ * generation so cancelGenerate can stop it.
+ */
+export type GenerateMessageInput = { workspaceId?: string; hint?: string; id?: string }
+
+/** The generated commit message, trimmed; `cancelled` when cancelGenerate stopped it. */
+export type GenerateMessageResult = Result<{ message: string }> | (Failure & { cancelled?: true })
+
+/** cancelGenerate input: one generation by id, or every running one. */
+export type CancelGenerateInput = { id?: string }
+
+export type CancelGenerateResult = Result<{ cancelled: number }>
