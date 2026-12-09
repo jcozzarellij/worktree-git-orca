@@ -7,13 +7,16 @@ import type {
   BranchStatus, CommitInput, CommitResult, GenerateMessageInput, GenerateMessageResult, ProbeResult, RemoteResult,
   SetCheckedResult, StatusResult, StatusSnapshot
 } from '../src/shared/protocol.ts'
-import { changesMenu, selectionOf, type ChangesAction, type MenuEntry, type Selection } from '../src/shared/context-menu.ts'
+import { actionForShortcut, changesMenu, selectionOf, type ChangesAction, type MenuEntry, type Selection } from '../src/shared/context-menu.ts'
+import { absolutePath } from '../src/shared/paths.ts'
 import { checkState, checkedCount, setChecked, toggledValue } from '../src/shared/selection.ts'
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
 import { clickSelect, emptySelection, navigate, pruneSelection, type Arrow } from '../src/shared/tree-selection.ts'
 import { canDrag, dragStart, dropTarget } from '../src/shared/drag.ts'
 import { changelistActions } from './changelists.ts'
 import { isDialogOpen } from './dialog.ts'
+import { diffView } from './diff-view.ts'
+import { fileActions } from './file-actions.ts'
 import { closeMenu, isMenuOpen, openMenu, type MenuItem } from './menu.ts'
 import { reportPresence } from './presence.ts'
 import { settingsView } from './settings-view.ts'
@@ -328,19 +331,37 @@ function toggleCheck(r: Row): void {
   if (!snap) return
   const paths = rowPaths(r)
   if (!paths.length) return
-  const value = toggledValue(checkState(paths, new Set(snap.checked)))
-  snap.checked = setChecked(snap, paths, value).checked
+  writeChecked([[paths, toggledValue(checkState(paths, new Set(snap.checked)))]])
+}
+
+/** Applies checkbox changes locally right away, then saves them in order. */
+function writeChecked(changes: [paths: string[], value: boolean][]): void {
+  const snap = state.snapshot
+  if (!snap) return
+  for (const [paths, value] of changes) snap.checked = setChecked(snap, paths, value).checked
   state.selectionVersion++
   render()
-  const input = { ...wsInput(), paths, checked: value }
-  void enqueueWrite(() => request<SetCheckedResult>('setChecked', input))
-    .then((res) => {
-      if (!res.ok) toast(res.error, 'err')
-    })
-    .catch((err) => toast(failureText(err), 'err'))
-    .finally(() => {
-      if (!pendingWrites) void refresh()
-    })
+  for (const [paths, value] of changes) {
+    if (!paths.length) continue
+    const input = { ...wsInput(), paths, checked: value }
+    void enqueueWrite(() => request<SetCheckedResult>('setChecked', input))
+      .then((res) => {
+        if (!res.ok) toast(res.error, 'err')
+      })
+      .catch((err) => toast(failureText(err), 'err'))
+      .finally(() => {
+        if (!pendingWrites) void refresh()
+      })
+  }
+}
+
+/** Commit Files…: only `paths` stay checked, then the message box gets the focus. */
+function commitFiles(paths: string[]): void {
+  const snap = state.snapshot
+  if (!snap) return
+  const keep = new Set(paths)
+  writeChecked([[snap.checked.filter((p) => !keep.has(p)), false], [paths, true]])
+  els.msg.focus()
 }
 
 /** Shows the branch a write returned right away, before the next status. */
@@ -543,7 +564,18 @@ els.list.addEventListener('click', (e) => {
 
 els.list.addEventListener('dblclick', (e) => {
   const r = rowOf((e.target as HTMLElement).closest<HTMLElement>('.row')?.dataset.key)
-  if (r && r.kind !== 'file' && !(e.target as HTMLElement).closest('.chev, .cb')) toggleOpen(r)
+  if (!r || (e.target as HTMLElement).closest('.chev, .cb')) return
+  if (r.kind === 'file') void diff.open(r.file.path)
+  else toggleOpen(r)
+})
+
+// Enter on a file row shows its diff (Show Diff, #8).
+els.list.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || isMenuOpen() || isDialogOpen()) return
+  const r = rowOf(state.sel.lead ?? undefined)
+  if (r?.kind !== 'file') return
+  e.preventDefault()
+  void diff.open(r.file.path)
 })
 
 const ARROWS: Record<string, Arrow> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
@@ -651,6 +683,10 @@ const changelists = changelistActions({
   toast
 })
 
+const fileOps = fileActions({ request, wsInput, refresh, toast })
+
+const diff = diffView({ request, wsInput, toast, onClose: () => els.list.focus() })
+
 /** Keys of the selected rows, in tree order: menu actions apply to all of them. */
 function selectedKeys(): string[] {
   return state.sel.keys
@@ -672,10 +708,17 @@ function runAction(a: ChangesAction): void {
     case 'deleteChangelist': void changelists.remove(a.id); break
     case 'moveFiles': void changelists.move(a.paths, a.to); break
     case 'copyPath': {
-      const text = a.paths.join('\n')
+      const root = state.snapshot?.root
+      const text = a.paths.map((p) => (a.absolute && root ? absolutePath(root, p) : p)).join('\n')
       toast(copyText(text) ? `Copiado: ${text}` : 'No se pudo copiar.')
       break
     }
+    case 'showDiff': void diff.open(a.path); break
+    case 'commitFiles': commitFiles(a.paths); break
+    case 'rollback': void fileOps.rollback(a.paths); break
+    case 'deleteFiles': void fileOps.remove(a.paths); break
+    case 'addToVcs': void fileOps.addToVcs(a.paths); break
+    case 'jumpToSource': void fileOps.jumpToSource(a.paths); break
     case 'expandAll': els.expand.click(); break
     case 'collapseAll': els.collapse.click(); break
     case 'refresh': void refresh(); break
@@ -725,7 +768,7 @@ document.addEventListener('contextmenu', (e) => {
   // Leave editable fields to Orca's own Cut/Copy/Paste menu.
   if (target.closest('textarea, input, [contenteditable="true"]')) return
   e.preventDefault()
-  if (isDialogOpen()) return
+  if (isDialogOpen() || diff.isOpen()) return
   // Right-click on a row that is not selected makes it the selection (PyCharm).
   const r = rowOf(target.closest<HTMLElement>('.row')?.dataset.key)
   if (r && !selectedKeys().includes(r.key)) { state.sel = clickSelect(state.sel, state.rows, r.key, { ctrl: false, shift: false }); render() }
@@ -739,8 +782,15 @@ document.addEventListener('contextmenu', (e) => {
   ], { onClose: () => els.list.focus() })
 })
 
-// PyCharm shortcuts of this ticket: F2 edits the changelist, Alt+Mayús+M moves.
+// PyCharm shortcuts: F2 edits the changelist, Alt+Mayús+M moves, Ctrl+D shows
+// the diff, and the file actions (Ctrl+Alt+Z, Supr, Ctrl+Alt+A, F4) run what
+// their menu entry would.
 document.addEventListener('keydown', (e) => {
+  // The diff view handles its own keys; Esc here covers focus lost to the page.
+  if (diff.isOpen()) {
+    if (e.key === 'Escape' && !isDialogOpen()) { e.preventDefault(); diff.close() }
+    return
+  }
   if (isMenuOpen() || isDialogOpen()) return
   if ((e.target as HTMLElement).closest('textarea, input, select, [contenteditable="true"]')) return
   const sel = currentSelection()
@@ -748,12 +798,34 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'F2') {
     e.preventDefault()
     if (sel.changelist) void changelists.edit(sel.changelist)
+  } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyD') {
+    // Show Diff (#8): the first selected file.
+    e.preventDefault()
+    if (sel.files.length) void diff.open(sel.files[0].path)
   } else if (e.altKey && e.shiftKey && e.code === 'KeyM') {
     e.preventDefault()
     if (sel.tracked.length) void changelists.moveDialog(sel.tracked)
     else if (sel.unversioned.length) toast('Los archivos sin versionar no se pueden mover a una changelist; añádelos antes a git.')
+  } else {
+    // File actions (#7): the key runs what the menu entry showing it would run.
+    const shortcut = fileShortcut(e)
+    const action = shortcut && state.snapshot ? actionForShortcut(changesMenu(sel, state.snapshot), shortcut) : undefined
+    if (shortcut) e.preventDefault()
+    if (action) runAction(action)
   }
 })
+
+/** The menu shortcut label a key press stands for, if it is one of the file actions. */
+function fileShortcut(e: KeyboardEvent): string | null {
+  const plain = !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey
+  if (e.key === 'F4' && plain) return 'F4'
+  if (e.key === 'Delete' && plain) return 'Supr'
+  if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey) {
+    if (e.code === 'KeyZ') return 'Ctrl+Alt+Z'
+    if (e.code === 'KeyA') return 'Ctrl+Alt+A'
+  }
+  return null
+}
 
 els.newChangelist.addEventListener('click', () => void changelists.create())
 
@@ -773,7 +845,7 @@ orca.on('theme', ({ colorScheme }) => console.warn('[changes] theme ' + colorSch
 orca.on('workspace.changed', (payload: any) => {
   // Frames only see identity:/folder: ids; with none the worker uses the focused workspace.
   const next = payload?.context?.workspaceId ?? null
-  if (next !== state.workspaceId) { state.sel = emptySelection(); closeMenu() }
+  if (next !== state.workspaceId) { state.sel = emptySelection(); closeMenu(); diff.close() }
   state.workspaceId = next
   void refresh()
 })

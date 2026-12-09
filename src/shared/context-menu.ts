@@ -25,7 +25,13 @@ export type ChangesAction =
   | { type: 'setActive'; id: string }
   | { type: 'deleteChangelist'; id: string }
   | { type: 'moveFiles'; paths: string[]; to: string }
-  | { type: 'copyPath'; paths: string[] }
+  | { type: 'copyPath'; paths: string[]; absolute: boolean }
+  | { type: 'showDiff'; path: string }
+  | { type: 'commitFiles'; paths: string[] }
+  | { type: 'rollback'; paths: string[] }
+  | { type: 'deleteFiles'; paths: string[] }
+  | { type: 'addToVcs'; paths: string[] }
+  | { type: 'jumpToSource'; paths: string[] }
   | { type: 'expandAll' }
   | { type: 'collapseAll' }
   | { type: 'refresh' }
@@ -94,14 +100,31 @@ export function changesMenu(sel: Selection, input: TreeInput): Item[] {
   const isActive = cl !== null && cl.id === input.activeId
   const copyPaths = sel.dirPath !== null ? [sel.dirPath] : sel.files.map((f) => f.path)
   const canMove = sel.tracked.length > 0
+  const all = sel.files.map((f) => f.path)
+  const onDisk = sel.files.filter((f) => f.status !== 'D').map((f) => f.path)
+  const act = <T extends ChangesAction['type']>(type: T, list: string[]) =>
+    list.length ? ({ type, paths: list } as Extract<ChangesAction, { type: T }>) : undefined
   return [
+    item('Commit Files…', act('commitFiles', all)),
+    item('Rollback', act('rollback', sel.tracked.map((f) => f.path)), { shortcut: 'Ctrl+Alt+Z' }),
     {
       label: 'Move to Another Changelist…',
       shortcut: 'Alt+Mayús+M',
       enabled: canMove,
       submenu: canMove ? moveTargets(sel, input) : undefined
     },
-    item('Copy Path', copyPaths.length ? { type: 'copyPath', paths: copyPaths } : undefined),
+    item('Show Diff', sel.files.length ? { type: 'showDiff', path: sel.files[0].path } : undefined, { shortcut: 'Ctrl+D' }),
+    item('Jump to Source', act('jumpToSource', onDisk), { shortcut: 'F4' }),
+    {
+      label: 'Copy Path',
+      enabled: copyPaths.length > 0,
+      submenu: copyPaths.length ? [
+        item('Ruta relativa al repositorio', { type: 'copyPath', paths: copyPaths, absolute: false }),
+        item('Ruta absoluta', { type: 'copyPath', paths: copyPaths, absolute: true })
+      ] : undefined
+    },
+    item('Delete…', act('deleteFiles', onDisk), { shortcut: 'Supr' }),
+    item('Add to VCS', act('addToVcs', sel.unversioned.map((f) => f.path)), { shortcut: 'Ctrl+Alt+A' }),
     'sep',
     item('New Changelist…', { type: 'newChangelist', paths: [] }),
     item('Edit Changelist…', cl ? { type: 'editChangelist', id: cl.id } : undefined, { shortcut: 'F2' }),
@@ -112,4 +135,15 @@ export function changesMenu(sel: Selection, input: TreeInput): Item[] {
     item('Colapsar todo', { type: 'collapseAll' }),
     item('Refresh', { type: 'refresh' })
   ]
+}
+
+/**
+ * The action a keyboard shortcut runs: that of the enabled top-level entry
+ * showing it, so keys and menu never disagree. Undefined when disabled.
+ */
+export function actionForShortcut<A>(entries: MenuEntry<A>[], shortcut: string): A | undefined {
+  for (const e of entries) {
+    if (e !== 'sep' && e.shortcut === shortcut) return e.enabled ? e.action : undefined
+  }
+  return undefined
 }
