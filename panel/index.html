@@ -16,7 +16,7 @@ html.light {
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  background: var(--orca-background, #161616);
+  background: var(--orca-card, var(--orca-background, #161616));
   color: var(--orca-foreground, #e4e4e4);
   font: 13px/1.4 var(--orca-font-sans, system-ui, sans-serif);
   overflow: hidden;
@@ -26,7 +26,7 @@ button { font: inherit; color: inherit; }
 svg { display: block; }
 
 .hdr { padding: 10px 12px 6px; display: flex; align-items: center; gap: 8px; min-width: 0; }
-.hdr .ws { font-weight: 600; font-family: var(--orca-font-mono, monospace); font-size: 12px;
+.hdr .ws { font-weight: 600; font-size: 12.5px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .hdr .count { color: var(--orca-muted-foreground, #8f8f8f); font-size: 12px; flex: none; }
 .tb { width: 26px; height: 26px; border: 0; background: none; border-radius: 6px; display: grid; place-items: center;
