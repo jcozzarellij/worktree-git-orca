@@ -2,16 +2,12 @@
 // requests behind them. The worker enforces the rules (unique names, active
 // not deletable, unversioned files do not move); its message is shown in the
 // dialog, or as a toast for actions without one.
-import type { Changelist, ChangelistCreateResult, ChangelistWriteResult, Failure, FileEntry, StatusSnapshot } from '../src/shared/protocol.ts'
+import type { Changelist, ChangelistCreateResult, ChangelistWriteResult, Failure, StatusSnapshot } from '../src/shared/protocol.ts'
+import { failureText, plural, type PanelBridge, type RequestInput } from './bridge.ts'
 import { confirmDialog, openDialog } from './dialog.ts'
 
-export type ChangelistDeps = {
+export type ChangelistDeps = PanelBridge & {
   snapshot: () => StatusSnapshot | null
-  request: <T>(name: string, input?: Record<string, unknown>) => Promise<T>
-  /** Workspace the panel shows, added to every request. */
-  wsInput: () => Record<string, unknown>
-  refresh: () => Promise<void>
-  toast: (text: string, kind?: '' | 'ok' | 'err') => void
 }
 
 type Write = ChangelistWriteResult | Failure
@@ -19,21 +15,22 @@ type Write = ChangelistWriteResult | Failure
 const NEW = '~new'
 
 export function changelistActions(deps: ChangelistDeps) {
-  const call = async <T extends Write>(name: string, input: Record<string, unknown>): Promise<T | Failure> => {
+  const call = async <T extends Write>(name: string, input: RequestInput): Promise<T | Failure> => {
     try {
       return await deps.request<T | Failure>(name, { ...deps.wsInput(), ...input })
-    } catch (err: any) {
-      return { ok: false, error: `El worker no respondió (${err?.code ?? 'error'}): ${err?.message ?? err}` }
+    } catch (err) {
+      return { ok: false, error: failureText(err) }
     }
   }
   const nameOf = (id: string) => deps.snapshot()?.changelists.find((c) => c.id === id)?.name ?? id
-  const plural = (n: number) => `${n} archivo${n === 1 ? '' : 's'}`
+  const files = (n: number) => plural(n, 'archivo')
+  const moved = (n: number, to: string) => `${files(n)} movido${n === 1 ? '' : 's'} a «${nameOf(to)}».`
 
   /** New Changelist…, optionally moving `paths` into it (Move → Nueva changelist…). */
   async function create(paths: string[] = []): Promise<void> {
     const done = await openDialog({
       title: 'New Changelist',
-      message: paths.length ? `Se moverán ${plural(paths.length)} a la nueva changelist.` : undefined,
+      message: paths.length ? `Se moverán ${files(paths.length)} a la nueva changelist.` : undefined,
       fields: [
         { kind: 'text', name: 'name', label: 'Nombre', required: true },
         { kind: 'textarea', name: 'description', label: 'Descripción' },
@@ -85,12 +82,12 @@ export function changelistActions(deps: ChangelistDeps) {
   async function remove(id: string): Promise<void> {
     const snap = deps.snapshot()
     if (!snap) return
-    const files = snap.files.filter((f) => f.changelistId === id).map((f) => f.path)
+    const inList = snap.files.filter((f) => f.changelistId === id).map((f) => f.path)
     const ok = await confirmDialog({
       title: 'Delete Changelist',
       message: `¿Eliminar la changelist «${nameOf(id)}»?` +
-        (files.length ? ` Sus ${plural(files.length)} pasarán a «${nameOf(snap.activeId)}».` : ''),
-      list: files,
+        (inList.length ? ` Sus ${files(inList.length)} pasarán a «${nameOf(snap.activeId)}».` : ''),
+      list: inList,
       okLabel: 'Eliminar',
       danger: true
     })
@@ -103,17 +100,23 @@ export function changelistActions(deps: ChangelistDeps) {
   async function move(paths: string[], to: string): Promise<void> {
     if (!paths.length) return
     const res = await call('moveFiles', { paths, to })
-    deps.toast(res.ok ? `${plural(paths.length)} movido${paths.length === 1 ? '' : 's'} a «${nameOf(to)}».` : res.error, res.ok ? 'ok' : 'err')
+    deps.toast(res.ok ? moved(paths.length, to) : res.error, res.ok ? 'ok' : 'err')
     await deps.refresh()
   }
 
-  /** Move to Another Changelist… (Alt+Mayús+M): pick the target, or create one. */
-  async function moveDialog(tracked: FileEntry[]): Promise<void> {
+  /** Move to Another Changelist… (Alt+Mayús+M): pick the target for versioned `paths`, or create one. */
+  async function moveDialog(requested: string[]): Promise<void> {
     const snap = deps.snapshot()
-    if (!snap || !tracked.length) return
+    if (!snap) return
+    const byPath = new Map(snap.files.map((f) => [f.path, f]))
+    const tracked = requested.flatMap((p) => {
+      const f = byPath.get(p)
+      return f && f.changelistId !== null ? [f] : []
+    })
+    if (!tracked.length) return
+    const paths = tracked.map((f) => f.path)
     const current = tracked.every((f) => f.changelistId === tracked[0].changelistId) ? tracked[0].changelistId : null
     const targets = snap.changelists.filter((c) => c.id !== current)
-    const paths = tracked.map((f) => f.path)
     let toNew = false
     await openDialog({
       title: 'Move to Another Changelist',
@@ -132,7 +135,7 @@ export function changelistActions(deps: ChangelistDeps) {
         if (v.to === NEW) { toNew = true; return }
         const res = await call('moveFiles', { paths, to: v.to })
         if (!res.ok) return res.error
-        deps.toast(`${plural(paths.length)} movido${paths.length === 1 ? '' : 's'} a «${nameOf(String(v.to))}».`, 'ok')
+        deps.toast(moved(paths.length, String(v.to)), 'ok')
       }
     })
     if (toNew) await create(paths)

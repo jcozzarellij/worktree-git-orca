@@ -2,24 +2,17 @@
 // with the list of files), Add to VCS and Jump to Source. The worker does the
 // work and decides what each file needs; the panel asks, reports and refreshes.
 import type { Failure, FileActionResult, OpenInEditorResult } from '../src/shared/protocol.ts'
+import { failureMessage, failureText, plural as count, type PanelBridge } from './bridge.ts'
 import { confirmDialog } from './dialog.ts'
 
-export type FileActionDeps = {
-  request: <T>(name: string, input?: Record<string, unknown>) => Promise<T>
-  /** Workspace the panel shows, added to every request. */
-  wsInput: () => Record<string, unknown>
-  refresh: () => Promise<void>
-  toast: (text: string, kind?: '' | 'ok' | 'err') => void
-}
+const plural = (n: number) => count(n, 'archivo')
 
-const plural = (n: number) => `${n} archivo${n === 1 ? '' : 's'}`
-
-export function fileActions(deps: FileActionDeps) {
+export function fileActions(deps: PanelBridge) {
   async function call<T extends { ok: true }>(name: string, paths: string[]): Promise<T | Failure> {
     try {
       return await deps.request<T | Failure>(name, { ...deps.wsInput(), paths })
-    } catch (err: any) {
-      return { ok: false, error: `El worker no respondió (${err?.code ?? 'error'}): ${err?.message ?? err}` }
+    } catch (err) {
+      return { ok: false, error: failureText(err) }
     }
   }
 
@@ -27,7 +20,7 @@ export function fileActions(deps: FileActionDeps) {
   async function write(name: string, paths: string[], done: (n: number) => string): Promise<void> {
     const res = await call<Extract<FileActionResult, { ok: true }>>(name, paths)
     if (res.ok) deps.toast(done(res.paths.length), 'ok')
-    else deps.toast(res.command ? `${res.error}\n${res.command}` : res.error, 'err')
+    else deps.toast(failureMessage(res), 'err')
     await deps.refresh()
   }
 

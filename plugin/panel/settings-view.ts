@@ -6,14 +6,11 @@
 // without saving. Built from DOM nodes (the template is user text).
 import { EFFORT_LEVELS, TEMPLATE_VARIABLES } from '../src/shared/commit-instructions.ts'
 import type { CommitSettings, SettingsGetResult, SettingsSetResult } from '../src/shared/protocol.ts'
+import { failureText, type PanelBridge } from './bridge.ts'
 import { showModal } from './dialog.ts'
 
-export type SettingsViewDeps = {
-  request: <T>(name: string, input?: Record<string, unknown>) => Promise<T>
-  /** Workspace the panel shows, so the view can tell whether its repo has its own instructions. */
-  wsInput: () => Record<string, unknown>
-  toast: (text: string, kind?: '' | 'ok' | 'err') => void
-}
+/** wsInput tells the view whether the workspace's repo has its own instructions. */
+export type SettingsViewDeps = Pick<PanelBridge, 'request' | 'wsInput' | 'toast'>
 
 const LANGUAGE_OPTIONS = [
   { value: 'es', label: 'Español' },
@@ -73,8 +70,8 @@ export function settingsView(deps: SettingsViewDeps) {
     let res: SettingsGetResult
     try {
       res = await deps.request<SettingsGetResult>('settings.get', deps.wsInput())
-    } catch (err: any) {
-      deps.toast(`El worker no respondió (${err?.code ?? 'error'}): ${err?.message ?? err}`, 'err')
+    } catch (err) {
+      deps.toast(failureText(err), 'err')
       return
     } finally {
       opening = false
@@ -169,8 +166,8 @@ export function settingsView(deps: SettingsViewDeps) {
         }
         dlg.close('ok')
         deps.toast('Instrucciones de commit guardadas.', 'ok')
-      } catch (err: any) {
-        showError(`El worker no respondió (${err?.code ?? 'error'}): ${err?.message ?? err}`)
+      } catch (err) {
+        showError(failureText(err))
       } finally {
         save.disabled = false
       }

@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { FileEntry, FileStatus } from './protocol.ts'
-import { actionForShortcut, changesMenu, selectionOf, type MenuEntry } from './context-menu.ts'
+import { actionForShortcut, changesMenu, selectionOf, shortcutOf, type MenuEntry } from './context-menu.ts'
 import { UNVERSIONED, buildRows, groupKey } from './tree.ts'
 
 const CHANGES = { id: 'changes', name: 'Changes', description: '' }
@@ -133,6 +133,33 @@ test('a shortcut runs the enabled action of the menu entry that shows it', () =>
   assert.deepEqual(actionForShortcut(menu, 'Ctrl+Alt+A'), { type: 'addToVcs', paths: ['nuevo.txt'] })
   assert.equal(actionForShortcut(menu, 'Ctrl+Alt+Z'), undefined, 'disabled: nothing to roll back')
   assert.equal(actionForShortcut(menu, 'Nope'), undefined)
+})
+
+test('F2, Ctrl+D and Alt+Mayús+M run their menu entries too', () => {
+  const menu = changesMenu(selectionOf(rows, [fileKey('src/b.ts'), fileKey('local.cfg')], snap), snap)
+  assert.deepEqual(actionForShortcut(menu, 'F2'), { type: 'editChangelist', id: 'changes' })
+  assert.deepEqual(actionForShortcut(menu, 'Ctrl+D'), { type: 'showDiff', path: 'src/b.ts' })
+  assert.deepEqual(actionForShortcut(menu, 'Alt+Mayús+M'), { type: 'moveDialog', paths: ['src/b.ts', 'local.cfg'] })
+  const onNew = changesMenu(selectionOf(rows, [fileKey('nuevo.txt')], snap), snap)
+  assert.equal(actionForShortcut(onNew, 'Alt+Mayús+M'), undefined, 'unversioned files do not move')
+})
+
+const press = (key: string, code: string, mods: Partial<Record<'ctrl' | 'alt' | 'shift' | 'meta', boolean>> = {}) =>
+  shortcutOf({ key, code, ctrlKey: !!mods.ctrl, altKey: !!mods.alt, shiftKey: !!mods.shift, metaKey: !!mods.meta })
+
+test('key presses map to the shortcut labels the menu shows', () => {
+  assert.equal(press('F2', 'F2'), 'F2')
+  assert.equal(press('F4', 'F4'), 'F4')
+  assert.equal(press('Delete', 'Delete'), 'Supr')
+  assert.equal(press('d', 'KeyD', { ctrl: true }), 'Ctrl+D')
+  assert.equal(press('d', 'KeyD', { meta: true }), 'Ctrl+D')
+  assert.equal(press('z', 'KeyZ', { ctrl: true, alt: true }), 'Ctrl+Alt+Z')
+  assert.equal(press('a', 'KeyA', { ctrl: true, alt: true }), 'Ctrl+Alt+A')
+  // Alt+Shift+M types different characters per layout: the physical key counts.
+  assert.equal(press('Í', 'KeyM', { alt: true, shift: true }), 'Alt+Mayús+M')
+  assert.equal(press('F2', 'F2', { ctrl: true }), null)
+  assert.equal(press('d', 'KeyD', { ctrl: true, shift: true }), null)
+  assert.equal(press('m', 'KeyM'), null)
 })
 
 test('the copy path of a folder row is the folder itself', () => {
