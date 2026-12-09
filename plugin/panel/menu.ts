@@ -1,8 +1,10 @@
 // Reusable context menu for the isolated frame: nested submenus, disabled
-// items, shortcut hints, kept inside the window (flips left/up when it does
-// not fit), and keyboard driven (↑ ↓ → ← Enter Esc). Items carry closures;
+// items, shortcut hints, kept inside the window (a submenu goes beside its
+// item, or below it in a narrow panel: see src/shared/menu-placement.ts), and
+// keyboard driven (↑ ↓ → ← Enter Esc). Items carry closures;
 // the panel builds them from the pure model in src/shared/context-menu.ts.
 // Styles live in index.html (.menu, .mi, .msep).
+import { MENU_MARGIN as MARGIN, placeSubmenu } from '../src/shared/menu-placement.ts'
 
 export type MenuItem =
   | {
@@ -14,8 +16,6 @@ export type MenuItem =
       submenu?: MenuItem[]
     }
   | 'sep'
-
-const MARGIN = 4
 
 let root: HTMLDivElement | null = null
 let onClosed: (() => void) | undefined
@@ -111,20 +111,15 @@ function subOf(mi: HTMLElement): HTMLElement | null {
   return mi.querySelector<HTMLElement>(':scope > .menu')
 }
 
-/** Shows a submenu to the right of its item, or to the left / higher when it does not fit. */
+/** Shows a submenu fully inside the window: beside its item, or below it when neither side fits. */
 function openSub(mi: HTMLElement): void {
   const sub = subOf(mi)
   if (!sub || mi.classList.contains('open')) return
   mi.classList.add('open')
-  sub.style.left = '100%'
-  sub.style.right = 'auto'
-  sub.style.top = '-5px'
-  const r = sub.getBoundingClientRect()
-  if (r.right > innerWidth - MARGIN) { sub.style.left = 'auto'; sub.style.right = '100%' }
-  const overflow = r.bottom - (innerHeight - MARGIN)
-  if (overflow > 0) sub.style.top = `${-5 - overflow}px`
-  const after = sub.getBoundingClientRect()
-  if (after.top < MARGIN) sub.style.top = `${-5 + (MARGIN - after.top)}px`
+  const size = sub.getBoundingClientRect()
+  const pos = placeSubmenu(mi.getBoundingClientRect(), size, { width: innerWidth, height: innerHeight })
+  sub.style.left = `${pos.left}px`
+  sub.style.top = `${pos.top}px`
 }
 
 function closeSub(mi: HTMLElement): void {
