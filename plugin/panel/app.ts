@@ -4,11 +4,13 @@
 // DOM nodes (no innerHTML with paths). console.warn lines reach
 // `orca plugin logs` (console.log does not).
 import type { CommitInput, CommitResult, ProbeResult, SetCheckedResult, StatusResult, StatusSnapshot } from '../src/shared/protocol.ts'
-import { changesMenu, selectionOf, type ChangesAction, type MenuEntry, type Selection } from '../src/shared/context-menu.ts'
+import { actionForShortcut, changesMenu, selectionOf, type ChangesAction, type MenuEntry, type Selection } from '../src/shared/context-menu.ts'
+import { absolutePath } from '../src/shared/paths.ts'
 import { checkState, checkedCount, setChecked, toggledValue } from '../src/shared/selection.ts'
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
 import { changelistActions } from './changelists.ts'
 import { isDialogOpen } from './dialog.ts'
+import { fileActions } from './file-actions.ts'
 import { closeMenu, isMenuOpen, openMenu, type MenuItem } from './menu.ts'
 import { reportPresence } from './presence.ts'
 
@@ -289,19 +291,37 @@ function toggleCheck(r: Row): void {
   if (!snap) return
   const paths = rowPaths(r)
   if (!paths.length) return
-  const value = toggledValue(checkState(paths, new Set(snap.checked)))
-  snap.checked = setChecked(snap, paths, value).checked
+  writeChecked([[paths, toggledValue(checkState(paths, new Set(snap.checked)))]])
+}
+
+/** Applies checkbox changes locally right away, then saves them in order. */
+function writeChecked(changes: [paths: string[], value: boolean][]): void {
+  const snap = state.snapshot
+  if (!snap) return
+  for (const [paths, value] of changes) snap.checked = setChecked(snap, paths, value).checked
   state.selectionVersion++
   render()
-  const input = { ...wsInput(), paths, checked: value }
-  void enqueueWrite(() => request<SetCheckedResult>('setChecked', input))
-    .then((res) => {
-      if (!res.ok) toast(res.error, 'err')
-    })
-    .catch((err) => toast(failureText(err), 'err'))
-    .finally(() => {
-      if (!pendingWrites) void refresh()
-    })
+  for (const [paths, value] of changes) {
+    if (!paths.length) continue
+    const input = { ...wsInput(), paths, checked: value }
+    void enqueueWrite(() => request<SetCheckedResult>('setChecked', input))
+      .then((res) => {
+        if (!res.ok) toast(res.error, 'err')
+      })
+      .catch((err) => toast(failureText(err), 'err'))
+      .finally(() => {
+        if (!pendingWrites) void refresh()
+      })
+  }
+}
+
+/** Commit Files…: only `paths` stay checked, then the message box gets the focus. */
+function commitFiles(paths: string[]): void {
+  const snap = state.snapshot
+  if (!snap) return
+  const keep = new Set(paths)
+  writeChecked([[snap.checked.filter((p) => !keep.has(p)), false], [paths, true]])
+  els.msg.focus()
 }
 
 async function commit(): Promise<void> {
@@ -400,6 +420,8 @@ const changelists = changelistActions({
   toast
 })
 
+const fileOps = fileActions({ request, wsInput, refresh, toast })
+
 /** Keys of the selected rows. A list so multi-select (#6) plugs in here. */
 function selectedKeys(): string[] {
   return state.selected ? [state.selected] : []
@@ -421,10 +443,16 @@ function runAction(a: ChangesAction): void {
     case 'deleteChangelist': void changelists.remove(a.id); break
     case 'moveFiles': void changelists.move(a.paths, a.to); break
     case 'copyPath': {
-      const text = a.paths.join('\n')
+      const root = state.snapshot?.root
+      const text = a.paths.map((p) => (a.absolute && root ? absolutePath(root, p) : p)).join('\n')
       toast(copyText(text) ? `Copiado: ${text}` : 'No se pudo copiar.')
       break
     }
+    case 'commitFiles': commitFiles(a.paths); break
+    case 'rollback': void fileOps.rollback(a.paths); break
+    case 'deleteFiles': void fileOps.remove(a.paths); break
+    case 'addToVcs': void fileOps.addToVcs(a.paths); break
+    case 'jumpToSource': void fileOps.jumpToSource(a.paths); break
     case 'expandAll': els.expand.click(); break
     case 'collapseAll': els.collapse.click(); break
     case 'refresh': void refresh(); break
@@ -488,7 +516,8 @@ document.addEventListener('contextmenu', (e) => {
   ], { onClose: () => els.list.focus() })
 })
 
-// PyCharm shortcuts of this ticket: F2 edits the changelist, Alt+Mayús+M moves.
+// PyCharm shortcuts: F2 edits the changelist, Alt+Mayús+M moves, and the file
+// actions (Ctrl+Alt+Z, Supr, Ctrl+Alt+A, F4) run what their menu entry would.
 document.addEventListener('keydown', (e) => {
   if (isMenuOpen() || isDialogOpen()) return
   if ((e.target as HTMLElement).closest('textarea, input, select, [contenteditable="true"]')) return
@@ -501,8 +530,26 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault()
     if (sel.tracked.length) void changelists.moveDialog(sel.tracked)
     else if (sel.unversioned.length) toast('Los archivos sin versionar no se pueden mover a una changelist; añádelos antes a git.')
+  } else {
+    // File actions (#7): the key runs what the menu entry showing it would run.
+    const shortcut = fileShortcut(e)
+    const action = shortcut && state.snapshot ? actionForShortcut(changesMenu(sel, state.snapshot), shortcut) : undefined
+    if (shortcut) e.preventDefault()
+    if (action) runAction(action)
   }
 })
+
+/** The menu shortcut label a key press stands for, if it is one of the file actions. */
+function fileShortcut(e: KeyboardEvent): string | null {
+  const plain = !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey
+  if (e.key === 'F4' && plain) return 'F4'
+  if (e.key === 'Delete' && plain) return 'Supr'
+  if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey) {
+    if (e.code === 'KeyZ') return 'Ctrl+Alt+Z'
+    if (e.code === 'KeyA') return 'Ctrl+Alt+A'
+  }
+  return null
+}
 
 els.newChangelist.addEventListener('click', () => void changelists.create())
 

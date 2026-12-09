@@ -1,5 +1,6 @@
 // `status` handler: the snapshot of local changes of a workspace, with the
 // changelist state reconciled against it and saved in the worktree's git-dir.
+import { realpathSync } from 'node:fs'
 import { gitDirOf, updateChangelistState } from './changelist-store.ts'
 import { git } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
@@ -17,6 +18,16 @@ export async function readStatus(cwd: string, signal?: AbortSignal): Promise<Por
   return parsePorcelainV2(await git(cwd, STATUS_ARGS, signal))
 }
 
+/** Absolute repository root containing `cwd`, in the OS's real form (native separators, long names). */
+export async function repoRoot(cwd: string, signal?: AbortSignal): Promise<string> {
+  const top = (await git(cwd, ['rev-parse', '--show-toplevel'], signal)).trim()
+  try {
+    return realpathSync.native(top)
+  } catch {
+    return top
+  }
+}
+
 /** Added/removed lines of every versioned change (index + worktree) against HEAD. */
 async function readLineCounts(cwd: string, base: string, signal?: AbortSignal): Promise<Map<string, LineCounts>> {
   return parseNumstatZ(await git(cwd, ['diff', '--numstat', '-z', '-M', '--no-ext-diff', base, '--'], signal))
@@ -26,9 +37,10 @@ export async function statusHandler(_input: unknown, ctx: HandlerContext): Promi
   const workspace = await ctx.workspace()
   const cwd = workspace.path
   const status = await readStatus(cwd, ctx.signal)
-  const [counts, gitDir] = await Promise.all([
+  const [counts, gitDir, root] = await Promise.all([
     readLineCounts(cwd, status.branch?.oid ? 'HEAD' : EMPTY_TREE, ctx.signal),
-    gitDirOf(cwd, ctx.signal)
+    gitDirOf(cwd, ctx.signal),
+    repoRoot(cwd, ctx.signal)
   ])
   const state = updateChangelistState(gitDir, (s) => reconcile(s, status.files))
 
@@ -45,6 +57,7 @@ export async function statusHandler(_input: unknown, ctx: HandlerContext): Promi
   return {
     ok: true,
     workspace,
+    root,
     branch: { name: b?.head ?? null, upstream: b?.upstream ?? null, ahead: b?.ahead ?? 0, behind: b?.behind ?? 0 },
     files,
     changelists: state.changelists,

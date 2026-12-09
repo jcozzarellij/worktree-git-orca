@@ -2,7 +2,7 @@
 // through the plugin.request seam, on real repos. They verify the working
 // tree, the index and the changelist state, not which git commands ran.
 import { afterEach, assert, test } from 'orca/testing'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanupTemps, makeRepo, mountOn, mountWithWorkspaces, type Repo } from './helpers.ts'
 
@@ -179,6 +179,19 @@ test('delete of a renamed file leaves its old path deleted in the same changelis
     assert.equal(exists(repo, 'old.txt'), false)
     assert.deepEqual(await changes(s), [['old.txt', 'D', 'NO SUBIR']])
   })
+})
+
+// ── Copy Path ──
+
+test('status gives the absolute repository root, also for a folder workspace inside the repo', async () => {
+  const repo = makeRepo({ 'pkg/a.ts': 'x\n' })
+  const { worker } = await mountWithWorkspaces([{ id: 'folder:pkg', kind: 'folder', path: join(repo.dir, 'pkg') }], 'folder:pkg')
+  try {
+    const st: any = await worker.request('status')
+    assert.equal(st.root, realpathSync.native(repo.dir))
+  } finally {
+    await worker.deactivate()
+  }
 })
 
 // ── Jump to Source ──

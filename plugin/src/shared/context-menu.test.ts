@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { FileEntry, FileStatus } from './protocol.ts'
-import { changesMenu, selectionOf, type MenuEntry } from './context-menu.ts'
+import { actionForShortcut, changesMenu, selectionOf, type MenuEntry } from './context-menu.ts'
 import { UNVERSIONED, buildRows, groupKey } from './tree.ts'
 
 const CHANGES = { id: 'changes', name: 'Changes', description: '' }
@@ -92,6 +92,54 @@ test('moving a mixed selection only moves its versioned files', () => {
   assert.deepEqual(find(move.submenu, 'Vacía').action.paths, ['src/a.ts', 'local.cfg'])
 })
 
+test('file actions apply to the whole selection, each to the files it makes sense for', () => {
+  const sel = selectionOf(rows, [fileKey('src/a.ts'), fileKey('nuevo.txt')], snap)
+  const menu = changesMenu(sel, snap)
+  assert.deepEqual(find(menu, 'Commit Files…').action, { type: 'commitFiles', paths: ['src/a.ts', 'nuevo.txt'] })
+  assert.deepEqual(find(menu, 'Rollback').action, { type: 'rollback', paths: ['src/a.ts'] })
+  assert.equal(find(menu, 'Rollback').shortcut, 'Ctrl+Alt+Z')
+  assert.deepEqual(find(menu, 'Jump to Source').action, { type: 'jumpToSource', paths: ['src/a.ts', 'nuevo.txt'] })
+  assert.equal(find(menu, 'Jump to Source').shortcut, 'F4')
+  assert.deepEqual(find(menu, 'Delete…').action, { type: 'deleteFiles', paths: ['src/a.ts', 'nuevo.txt'] })
+  assert.equal(find(menu, 'Delete…').shortcut, 'Supr')
+  assert.deepEqual(find(menu, 'Add to VCS').action, { type: 'addToVcs', paths: ['nuevo.txt'] })
+  assert.equal(find(menu, 'Add to VCS').shortcut, 'Ctrl+Alt+A')
+  const copy = find(menu, 'Copy Path')
+  assert.deepEqual(find(copy.submenu, 'Ruta relativa al repositorio').action, { type: 'copyPath', paths: ['src/a.ts', 'nuevo.txt'], absolute: false })
+  assert.deepEqual(find(copy.submenu, 'Ruta absoluta').action, { type: 'copyPath', paths: ['src/a.ts', 'nuevo.txt'], absolute: true })
+})
+
+test('only versioned files roll back and only unversioned ones are added to VCS', () => {
+  const tracked = shape(changesMenu(selectionOf(rows, [fileKey('src/a.ts')], snap), snap))
+  assert.equal(tracked['Rollback'], true)
+  assert.equal(tracked['Add to VCS'], false)
+  const untracked = shape(changesMenu(selectionOf(rows, [fileKey('nuevo.txt')], snap), snap))
+  assert.equal(untracked['Rollback'], false)
+  assert.equal(untracked['Add to VCS'], true)
+})
+
+test('deleted files can be rolled back but not deleted again or opened', () => {
+  const input = { ...snap, files: [file('gone.ts', 'D')] }
+  const r = buildRows(input, { groupByDir: true, collapsed: new Set() })
+  const k = r.find((x: any) => x.kind === 'file')!.key
+  const s = shape(changesMenu(selectionOf(r, [k], input), input))
+  assert.equal(s['Rollback'], true)
+  assert.equal(s['Delete…'], false)
+  assert.equal(s['Jump to Source'], false)
+})
+
+test('a shortcut runs the enabled action of the menu entry that shows it', () => {
+  const menu = changesMenu(selectionOf(rows, [fileKey('nuevo.txt')], snap), snap)
+  assert.deepEqual(actionForShortcut(menu, 'Ctrl+Alt+A'), { type: 'addToVcs', paths: ['nuevo.txt'] })
+  assert.equal(actionForShortcut(menu, 'Ctrl+Alt+Z'), undefined, 'disabled: nothing to roll back')
+  assert.equal(actionForShortcut(menu, 'Nope'), undefined)
+})
+
+test('the copy path of a folder row is the folder itself', () => {
+  const menu = changesMenu(selectionOf(rows, [key((r) => r.kind === 'dir' && r.dirPath === 'src')], snap), snap)
+  assert.deepEqual(find(find(menu, 'Copy Path').submenu, 'Ruta absoluta').action, { type: 'copyPath', paths: ['src'], absolute: true })
+})
+
 test('menu with nothing selected only offers what needs no selection', () => {
   const s = shape(changesMenu(selectionOf(rows, [], snap), snap))
   assert.equal(s['New Changelist…'], true)
@@ -99,4 +147,5 @@ test('menu with nothing selected only offers what needs no selection', () => {
   assert.equal(s['Move to Another Changelist…'], false)
   assert.equal(s['Edit Changelist…'], false)
   assert.equal(s['Copy Path'], false)
+  for (const label of ['Commit Files…', 'Rollback', 'Jump to Source', 'Delete…', 'Add to VCS']) assert.equal(s[label], false, label)
 })
