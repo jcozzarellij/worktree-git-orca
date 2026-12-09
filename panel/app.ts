@@ -827,5 +827,8 @@ orca.on('workspace.changed', (payload: any) => {
 reportPresence()
 render()
 void refresh()
-// The page is closed while hidden (whenHidden: "close"), so this only polls while visible.
-setInterval(() => void refresh(), POLL_MS)
+// Orca closes the page while the panel is hidden (whenHidden: "close"); should
+// a hidden page live on, it does not poll, and refreshes as soon as it is shown.
+const isVisible = () => document.visibilityState === 'visible'
+setInterval(() => { if (isVisible()) void refresh() }, POLL_MS)
+document.addEventListener('visibilitychange', () => { if (isVisible()) void refresh() })
