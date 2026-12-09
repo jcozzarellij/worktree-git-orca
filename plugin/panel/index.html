@@ -9,6 +9,8 @@
 :root {
   --st-a: #6aab73; --st-m: #6f9fef; --st-d: #8a8a8a; --st-u: #d4785f; --st-add: #6aab73; --st-del: #e06c63;
   --sel: #2c3a55; --sel-blur: #2a2d33; --row-h: 22px; --ai: #e8c547;
+  /* Room left free at the bottom-right for Orca's floating ⊞ button. */
+  --fab-clear: 40px;
 }
 html.light {
   --st-a: #2f8a3e; --st-m: #2c62c9; --st-d: #7a7a7a; --st-u: #b5482c; --st-add: #2f8a3e; --st-del: #c33b33;
@@ -116,7 +118,8 @@ textarea.msg { flex: 1; min-width: 0; min-height: 64px; max-height: 40vh; resize
 #gear { color: var(--orca-foreground, #e4e4e4); background: color-mix(in srgb, var(--orca-foreground, #e4e4e4) 10%, transparent); }
 #gear:hover { background: color-mix(in srgb, var(--orca-foreground, #e4e4e4) 18%, transparent); }
 textarea.msg.gen { color: var(--orca-muted-foreground, #8f8f8f); }
-.btns { display: flex; gap: 6px; }
+/* Orca draws a floating ⊞ button over the sidebar's bottom-right corner: keep buttons clear of it. */
+.btns { display: flex; gap: 6px; padding-right: var(--fab-clear); }
 .btn { height: 30px; border-radius: var(--orca-radius, 7px); border: 1px solid var(--orca-input, #2d2d2d); padding: 0 12px; cursor: pointer;
   background: var(--orca-secondary, #2b2d31); color: var(--orca-secondary-foreground, #e4e4e4);
   display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 500; }
@@ -170,7 +173,7 @@ dialog.cfg form { height: 100%; display: flex; flex-direction: column; }
 .cfg-b .err { color: var(--orca-destructive, #e5534b); }
 .cfg-b .note { color: var(--orca-muted-foreground, #8f8f8f); }
 .cfg-b .err[hidden], .cfg-b .note[hidden] { display: none; }
-.cfg-f { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--orca-border, #2d2d2d); justify-content: flex-end; flex: none; }
+.cfg-f { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px calc(12px + var(--fab-clear)) 10px 12px; border-top: 1px solid var(--orca-border, #2d2d2d); justify-content: flex-end; flex: none; }
 .cfg-f .btn.primary { flex: none; }
 
 .toast { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 40; background: var(--orca-popover, #232323);
@@ -179,6 +182,7 @@ dialog.cfg form { height: 100%; display: flex; flex-direction: column; }
 .toast[hidden] { display: none; }
 .toast.err { border-left-color: var(--orca-destructive, #e5534b); }
 .toast.ok { border-left-color: var(--st-add); }
+.toast .act { margin-top: 6px; }
 
 /* Diff view (panel/diff-view.ts): overlay over the whole panel */
 .diff { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; outline: none;
