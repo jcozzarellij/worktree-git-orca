@@ -1,0 +1,6 @@
+# LF everywhere, also in Windows checkouts (core.autocrlf=true would turn the
+# working tree into CRLF, which breaks scripted edits and mixes endings with
+# new files). Windows batch files keep CRLF.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
