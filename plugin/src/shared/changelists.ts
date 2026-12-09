@@ -15,13 +15,14 @@ export type ChangelistState = {
   checked: string[]
 }
 
-export const DEFAULT_CHANGELIST: Changelist = { id: 'changes', name: 'Changes', description: '' }
+/** The active changelist a new workspace starts with (GLOSSARY: active changelist). */
+export const INITIAL_ACTIVE_CHANGELIST: Changelist = { id: 'changes', name: 'Changes', description: '' }
 
 export function initialState(): ChangelistState {
   return {
     version: 1,
-    activeId: DEFAULT_CHANGELIST.id,
-    changelists: [{ ...DEFAULT_CHANGELIST }],
+    activeId: INITIAL_ACTIVE_CHANGELIST.id,
+    changelists: [{ ...INITIAL_ACTIVE_CHANGELIST }],
     assignments: {},
     checked: []
   }
@@ -42,7 +43,7 @@ export function normalizeState(raw: unknown): ChangelistState | null {
     seen.add(c.id)
     changelists.push({ id: c.id, name: c.name, description: typeof c.description === 'string' ? c.description : '' })
   }
-  if (!changelists.length) changelists.push({ ...DEFAULT_CHANGELIST })
+  if (!changelists.length) changelists.push({ ...INITIAL_ACTIVE_CHANGELIST })
   const activeId = typeof raw.activeId === 'string' && seen.has(raw.activeId) ? raw.activeId : changelists[0].id
   const assignments: Record<string, string> = {}
   if (isObject(raw.assignments)) {

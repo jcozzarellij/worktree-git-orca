@@ -115,7 +115,7 @@ test('a failed commit puts checked unversioned files back in Unversioned Files (
   assert.deepEqual(status.checked, ['a.txt', 'nuevo ñ.txt'])
 })
 
-test('commit adds checked unversioned files and leaves unchecked ones untracked', async () => {
+test('commit adds checked unversioned files and leaves unchecked ones unversioned', async () => {
   const repo = makeRepo()
   repo.write('carpeta nueva/señal ñandú.txt', 'n\n')
   repo.write('otro.txt', 'o\n')

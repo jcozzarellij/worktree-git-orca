@@ -113,9 +113,9 @@ test('only versioned files roll back and only unversioned ones are added to VCS'
   const tracked = shape(changesMenu(selectionOf(rows, [fileKey('src/a.ts')], snap), snap))
   assert.equal(tracked['Rollback'], true)
   assert.equal(tracked['Add to VCS'], false)
-  const untracked = shape(changesMenu(selectionOf(rows, [fileKey('nuevo.txt')], snap), snap))
-  assert.equal(untracked['Rollback'], false)
-  assert.equal(untracked['Add to VCS'], true)
+  const unversioned = shape(changesMenu(selectionOf(rows, [fileKey('nuevo.txt')], snap), snap))
+  assert.equal(unversioned['Rollback'], false)
+  assert.equal(unversioned['Add to VCS'], true)
 })
 
 test('deleted files can be rolled back but not deleted again or opened', () => {
