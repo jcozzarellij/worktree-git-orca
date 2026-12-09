@@ -1,0 +1,3 @@
+# Las changelists se guardan en el git-dir de cada worktree
+
+Git no tiene changelists, así que el plugin las guarda en `<git-dir>/orca-changelists.json`, donde `<git-dir>` es el que devuelve `git rev-parse --git-dir` (cada worktree tiene el suyo). Así cada Workspace tiene sus propias changelists, dos worktrees del mismo repo no se pisan, nunca se suben al repo y sobreviven si se reinstala el plugin. Descartamos el almacenamiento propio del plugin (`storage:own`) porque ata los datos a la instalación del plugin y obliga a usar la ruta del worktree como clave, que se rompe si la carpeta se mueve.
