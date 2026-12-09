@@ -23,6 +23,29 @@ function statusOf(xy: string): FileStatus {
   return 'M'
 }
 
+export type LineCounts = { additions: number | null; deletions: number | null }
+
+/**
+ * Parses `git diff --numstat -z`. Keys are the (new) paths; binary files get
+ * null counts. Renames come as `add\tdel\t\0old\0new\0`.
+ */
+export function parseNumstatZ(raw: string): Map<string, LineCounts> {
+  const out = new Map<string, LineCounts>()
+  const records = raw.split('\0')
+  for (let i = 0; i < records.length; i++) {
+    const m = /^(-|\d+)\t(-|\d+)\t(.*)$/s.exec(records[i])
+    if (!m) continue
+    let path = m[3]
+    if (path === '') {
+      i += 2 // old path, then new path
+      path = records[i] ?? ''
+    }
+    const num = (s: string) => (s === '-' ? null : Number(s))
+    out.set(path, { additions: num(m[1]), deletions: num(m[2]) })
+  }
+  return out
+}
+
 /** Parses NUL-separated porcelain v2 output. Ignored entries are dropped. */
 export function parsePorcelainV2(raw: string): PorcelainStatus {
   const records = raw.split('\0')
