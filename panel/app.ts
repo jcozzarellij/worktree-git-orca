@@ -7,6 +7,8 @@ import type { CommitInput, CommitResult, ProbeResult, SetCheckedResult, StatusRe
 import { changesMenu, selectionOf, type ChangesAction, type MenuEntry, type Selection } from '../src/shared/context-menu.ts'
 import { checkState, checkedCount, setChecked, toggledValue } from '../src/shared/selection.ts'
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
+import { clickSelect, emptySelection, navigate, pruneSelection, type Arrow } from '../src/shared/tree-selection.ts'
+import { canDrag, dragStart, dropTarget } from '../src/shared/drag.ts'
 import { changelistActions } from './changelists.ts'
 import { isDialogOpen } from './dialog.ts'
 import { closeMenu, isMenuOpen, openMenu, type MenuItem } from './menu.ts'
@@ -58,7 +60,10 @@ const state = {
   snapshot: null as StatusSnapshot | null,
   rows: [] as Row[],
   view: loadView(),
-  selected: null as string | null,
+  /** Selected rows (click, Ctrl/Shift+click, arrows); the lead is the current row. */
+  sel: emptySelection(),
+  /** Tracked paths being dragged from this panel; no re-render while set (it would cancel the drag). */
+  dragging: null as string[] | null,
   inFlight: false,
   /** Bumped on every local checkbox change: a status read before it must not undo it. */
   selectionVersion: 0,
@@ -123,9 +128,10 @@ function checkboxEl(r: Row, checked: ReadonlySet<string>): HTMLElement {
   return cb
 }
 
-function rowEl(r: Row, checked: ReadonlySet<string>): HTMLElement {
-  const row = el('div', 'row' + (state.selected === r.key ? ' sel' : ''))
+function rowEl(r: Row, checked: ReadonlySet<string>, selected: ReadonlySet<string>): HTMLElement {
+  const row = el('div', 'row' + (selected.has(r.key) ? ' sel' : ''))
   row.dataset.key = r.key
+  if (canDrag(r)) row.draggable = true
   row.style.setProperty('--d', String(r.depth))
   if (r.kind === 'group') {
     row.classList.add('g')
@@ -168,15 +174,17 @@ function rowEl(r: Row, checked: ReadonlySet<string>): HTMLElement {
 }
 
 function render(): void {
+  if (state.dragging) return // dragend renders
   const snap = state.snapshot
   els.group.classList.toggle('on', state.view.groupByDir)
   els.list.replaceChildren()
   renderCounter()
   if (!snap) return
   state.rows = buildRows(snap, state.view)
-  if (state.selected && !state.rows.some((r) => r.key === state.selected)) state.selected = null
+  state.sel = pruneSelection(state.sel, state.rows)
   const checked = new Set(snap.checked)
-  els.list.append(...state.rows.map((r) => rowEl(r, checked)))
+  const selected = new Set(state.sel.keys)
+  els.list.append(...state.rows.map((r) => rowEl(r, checked, selected)))
   if (!snap.files.length) els.list.append(el('div', 'empty-state', 'No hay cambios locales.'))
 }
 
@@ -350,13 +358,23 @@ function toggleOpen(r: Row): void {
   render()
 }
 
+/** Brings the current row into view after keyboard navigation. */
+function revealLead(): void {
+  const key = state.sel.lead
+  if (!key) return
+  Array.from(els.list.querySelectorAll<HTMLElement>('.row')).find((n) => n.dataset.key === key)?.scrollIntoView({ block: 'nearest' })
+}
+
 els.list.addEventListener('click', (e) => {
   const target = e.target as HTMLElement
   const r = rowOf(target.closest<HTMLElement>('.row')?.dataset.key)
-  state.selected = r?.key ?? null
-  if (r && target.closest('.cb')) toggleCheck(r)
-  else if (r && r.kind !== 'file' && target.closest('.chev')) toggleOpen(r)
-  else render()
+  // Checkbox and chevron act on their row without touching a multi-selection.
+  if (r && target.closest('.cb')) { toggleCheck(r); return }
+  if (r && r.kind !== 'file' && target.closest('.chev:not(.none)')) { toggleOpen(r); return }
+  state.sel = r
+    ? clickSelect(state.sel, state.rows, r.key, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })
+    : emptySelection()
+  render()
 })
 
 els.list.addEventListener('dblclick', (e) => {
@@ -364,13 +382,82 @@ els.list.addEventListener('dblclick', (e) => {
   if (r && r.kind !== 'file' && !(e.target as HTMLElement).closest('.chev, .cb')) toggleOpen(r)
 })
 
-// Space checks or unchecks the selected row, like clicking its checkbox.
+const ARROWS: Record<string, Arrow> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
+
+// Arrows move the selection (Shift+↑/↓ extend it), → opens or enters, ← closes
+// or goes to the parent. Space checks or unchecks the current row.
 els.list.addEventListener('keydown', (e) => {
-  if (e.key !== ' ' || e.ctrlKey || e.altKey || e.metaKey) return
-  const r = rowOf(state.selected ?? undefined)
+  if (e.ctrlKey || e.altKey || e.metaKey || isMenuOpen() || isDialogOpen()) return
+  const arrow = ARROWS[e.key]
+  if (arrow) {
+    e.preventDefault()
+    const res = navigate(state.sel, state.rows, arrow, e.shiftKey)
+    state.sel = res.selection
+    if (res.setOpen) {
+      const r = rowOf(res.setOpen.key)
+      if (r && r.kind !== 'file' && r.open !== res.setOpen.open) { toggleOpen(r); return }
+    }
+    render()
+    revealLead()
+    return
+  }
+  if (e.key !== ' ') return
+  const r = rowOf(state.sel.lead ?? undefined)
   if (!r) return
   e.preventDefault()
   toggleCheck(r)
+})
+
+// ── Drag between changelists ──
+
+function clearDrop(): void {
+  els.list.querySelectorAll('.row.drop').forEach((n) => n.classList.remove('drop'))
+}
+
+const rowKeyAt = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('.row')?.dataset.key
+
+els.list.addEventListener('dragstart', (e) => {
+  const key = rowKeyAt(e)
+  const start = key && state.snapshot ? dragStart(state.sel, state.rows, key, state.snapshot) : null
+  if (!start || !e.dataTransfer) { e.preventDefault(); return }
+  state.dragging = start.paths
+  if (start.selection !== state.sel) {
+    // Re-rendering now would cancel the drag: mark the new selection in place.
+    state.sel = start.selection
+    els.list.querySelectorAll<HTMLElement>('.row').forEach((n) => n.classList.toggle('sel', n.dataset.key === key))
+  }
+  e.dataTransfer.effectAllowed = 'move'
+  e.dataTransfer.setData('text/plain', start.paths.join('\n'))
+})
+
+els.list.addEventListener('dragover', (e) => {
+  if (!state.dragging || !state.snapshot) return
+  const target = dropTarget(state.rows, rowKeyAt(e), state.dragging, state.snapshot)
+  clearDrop()
+  if (!target) { if (e.dataTransfer) e.dataTransfer.dropEffect = 'none'; return }
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  els.list.querySelectorAll<HTMLElement>('.row.g').forEach((n) => n.classList.toggle('drop', n.dataset.key === target.highlight))
+})
+
+els.list.addEventListener('dragleave', (e) => {
+  if (!els.list.contains(e.relatedTarget as Node | null)) clearDrop()
+})
+
+els.list.addEventListener('drop', (e) => {
+  e.preventDefault()
+  clearDrop()
+  const paths = state.dragging
+  state.dragging = null
+  if (!paths || !state.snapshot) return
+  const target = dropTarget(state.rows, rowKeyAt(e), paths, state.snapshot)
+  if (target) void changelists.move(target.paths, target.changelistId)
+})
+
+els.list.addEventListener('dragend', () => {
+  state.dragging = null
+  clearDrop()
+  render()
 })
 
 els.refresh.addEventListener('click', () => void refresh())
@@ -400,9 +487,9 @@ const changelists = changelistActions({
   toast
 })
 
-/** Keys of the selected rows. A list so multi-select (#6) plugs in here. */
+/** Keys of the selected rows, in tree order: menu actions apply to all of them. */
 function selectedKeys(): string[] {
-  return state.selected ? [state.selected] : []
+  return state.sel.keys
 }
 
 function currentSelection(): Selection | null {
@@ -477,7 +564,7 @@ document.addEventListener('contextmenu', (e) => {
   if (isDialogOpen()) return
   // Right-click on a row that is not selected makes it the selection (PyCharm).
   const r = rowOf(target.closest<HTMLElement>('.row')?.dataset.key)
-  if (r && !selectedKeys().includes(r.key)) { state.selected = r.key; render() }
+  if (r && !selectedKeys().includes(r.key)) { state.sel = clickSelect(state.sel, state.rows, r.key, { ctrl: false, shift: false }); render() }
   els.list.focus()
   const sel = currentSelection()
   const items: MenuItem[] = sel && state.snapshot ? toItems(changesMenu(sel, state.snapshot)) : []
@@ -522,7 +609,7 @@ orca.on('theme', ({ colorScheme }) => console.warn('[changes] theme ' + colorSch
 orca.on('workspace.changed', (payload: any) => {
   // Frames only see identity:/folder: ids; with none the worker uses the focused workspace.
   const next = payload?.context?.workspaceId ?? null
-  if (next !== state.workspaceId) { state.selected = null; closeMenu() }
+  if (next !== state.workspaceId) { state.sel = emptySelection(); closeMenu() }
   state.workspaceId = next
   void refresh()
 })
