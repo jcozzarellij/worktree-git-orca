@@ -74,7 +74,7 @@ svg { display: block; }
 .f-D { color: var(--st-d); } .name.f-D { text-decoration: line-through; } .f-U { color: var(--st-u); }
 .empty-state { padding: 24px 16px; text-align: center; color: var(--orca-muted-foreground, #8f8f8f); font-size: 12px; }
 
-.menu { position: fixed; z-index: 50; min-width: 200px; background: var(--orca-popover, #232323);
+.menu { position: fixed; z-index: 50; min-width: min(200px, calc(100vw - 8px)); max-width: calc(100vw - 8px); background: var(--orca-popover, #232323);
   color: var(--orca-popover-foreground, #e8e8e8); border: 1px solid var(--orca-border, #2d2d2d);
   border-radius: 8px; padding: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.35); font-size: 12.5px; }
 .menu { outline: none; }
@@ -85,7 +85,7 @@ svg { display: block; }
 .mi .ml { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .mi .md { color: var(--orca-primary, #86a8f5); font: 10px var(--orca-font-mono, monospace); }
 .mi .mk { color: var(--orca-muted-foreground, #8f8f8f); font-size: 11.5px; padding-left: 14px; }
-.menu.sub { position: absolute; display: none; }
+.menu.sub { display: none; }
 .mi.open > .menu.sub { display: block; }
 .msep { height: 1px; background: var(--orca-border, #2d2d2d); margin: 4px 2px; }
 
