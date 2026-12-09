@@ -4,7 +4,7 @@
 // them and shows its message here). Restaurar por defecto only fills the
 // default template in: nothing is saved until Guardar. Esc or Cancelar close
 // without saving. Built from DOM nodes (the template is user text).
-import { TEMPLATE_VARIABLES } from '../src/shared/commit-instructions.ts'
+import { EFFORT_LEVELS, TEMPLATE_VARIABLES } from '../src/shared/commit-instructions.ts'
 import type { CommitSettings, SettingsGetResult, SettingsSetResult } from '../src/shared/protocol.ts'
 import { showModal } from './dialog.ts'
 
@@ -21,7 +21,6 @@ const LANGUAGE_OPTIONS = [
   { value: 'repo', label: 'Igual que el repo' }
 ]
 const MODEL_OPTIONS = ['haiku', 'sonnet', 'opus']
-const EFFORT_OPTIONS = ['low', 'medium', 'high']
 
 const CLOSE_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>'
 
@@ -104,7 +103,7 @@ export function settingsView(deps: SettingsViewDeps) {
     row.append(
       select('language', 'Idioma', LANGUAGE_OPTIONS, settings.language),
       select('model', 'Modelo', plain(MODEL_OPTIONS), settings.model),
-      select('effort', 'Effort', plain(EFFORT_OPTIONS), settings.effort)
+      select('effort', 'Effort', plain([...EFFORT_LEVELS]), settings.effort)
     )
     body.append(row)
     if (repoInstructions) {
