@@ -102,3 +102,15 @@ export type MoveFilesInput = WorkspaceInput & { paths: string[]; to: string }
 export type ChangelistWriteResult = { ok: true; changelists: Changelist[]; activeId: string }
 
 export type ChangelistCreateResult = ChangelistWriteResult & { id: string }
+
+/** setChecked: the commit selection after the change. */
+export type SetCheckedResult = Result<{ checked: string[] }>
+
+/**
+ * commit input. Only `message` for now; `amend` and `push` (ticket #9) will
+ * be added as optional fields.
+ */
+export type CommitInput = { workspaceId?: string; message: string }
+
+/** A commit made from the commit selection. */
+export type CommitResult = Result<{ hash: string; files: string[] }>
