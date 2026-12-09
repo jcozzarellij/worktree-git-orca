@@ -3,6 +3,7 @@
 // paths). console.warn lines reach `orca plugin logs` (console.log does not).
 import type { FileChange, ProbeResult, StatusResult } from '../src/shared/protocol.ts'
 import { splitPath } from '../src/shared/paths.ts'
+import { reportPresence } from './presence.ts'
 
 const POLL_MS = 3000
 
@@ -225,6 +226,7 @@ orca.on('workspace.changed', (payload: any) => {
 })
 
 selfReport()
+reportPresence()
 void refresh()
 // The page is closed while hidden (whenHidden: "close"), so this only polls while visible.
 setInterval(() => void refresh(), POLL_MS)
