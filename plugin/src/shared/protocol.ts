@@ -74,13 +74,14 @@ export type ProbeResult = Result<{ git: ProbeOutput; claude: ProbeOutput; node: 
 export type SetCheckedResult = Result<{ checked: string[] }>
 
 /**
- * commit input. Only `message` for now; `amend` and `push` (ticket #9) will
- * be added as optional fields.
+ * commit input. `amend`: rewrite the last commit (an empty message keeps the
+ * previous one; no checked files only changes the message). `push`: push
+ * after committing (Commit and Push).
  */
-export type CommitInput = { workspaceId?: string; message: string }
+export type CommitInput = { workspaceId?: string; message: string; amend?: boolean; push?: boolean }
 
-/** A commit made from the commit selection. */
-export type CommitResult = Result<{ hash: string; files: string[] }>
+/** A commit made from the commit selection, with the branch after it (and after the push). */
+export type CommitResult = Result<{ hash: string; files: string[]; branch: BranchStatus }>
 
 /** fetch, pull and push: the branch with ↑/↓ after the operation. */
 export type RemoteResult = Result<{ branch: BranchStatus }>
