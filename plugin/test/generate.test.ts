@@ -19,8 +19,8 @@ afterEach(() => {
   cleanupTemps()
 })
 
-async function call(dir: string, name: string, input: Record<string, unknown> = {}): Promise<any> {
-  const { worker } = await mountOn(dir)
+async function call(dir: string, name: string, input: Record<string, unknown> = {}, settings?: Record<string, unknown>): Promise<any> {
+  const { worker } = await mountOn(dir, settings)
   try {
     const res: any = await worker.request(name, input)
     assert.deepEqual(worker.refusals, [])
@@ -135,6 +135,78 @@ test('the repo instructions file wins, and variables it does not use are neither
 
   assert.equal(res.ok, true)
   assert.equal(runs[0].input, 'Solo rama: main / pista / {{desconocida}}\n')
+})
+
+test('the generation uses the configured model, effort and language', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  repo.write('a.txt', 'b\n')
+  const runs = fakeClaude()
+
+  await call(repo.dir, 'generateMessage', {}, { language: 'en', model: 'sonnet', effort: 'high' })
+
+  assert.deepEqual(runs[0].args, ['-p', '--model', 'sonnet', '--effort', 'high', '--tools', '', '--no-session-persistence'])
+  assert.match(runs[0].input, /Conventional Commits en inglés/)
+})
+
+test('language "repo" asks for the language of the recent commits', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  repo.write('a.txt', 'b\n')
+  const runs = fakeClaude()
+
+  await call(repo.dir, 'generateMessage', {}, { language: 'repo' })
+
+  assert.match(runs[0].input, /Conventional Commits en repo \(si es "repo", el idioma de los commits recientes/)
+})
+
+test('settings saved with settings.set drive the next generation', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  repo.write('a.txt', 'b\n')
+  const runs = fakeClaude()
+  const { worker } = await mountOn(repo.dir)
+  try {
+    await worker.request('settings.set', { language: 'en', model: 'opus', effort: 'medium', template: 'Idioma {{language}} en {{branch}}' })
+    await worker.request('generateMessage')
+  } finally {
+    await worker.deactivate()
+  }
+
+  assert.equal(runs[0].input, 'Idioma inglés en main')
+  assert.deepEqual(runs[0].args.slice(0, 5), ['-p', '--model', 'opus', '--effort', 'medium'])
+})
+
+test('the global template replaces the default, and data whose variable it omits is not sent', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  repo.write('a.txt', 'contenido-secreto-del-diff\n')
+  const runs = fakeClaude()
+
+  await call(repo.dir, 'generateMessage', { hint: 'pista-privada' }, { template: 'Global: {{branch}} / {{status}}' })
+
+  assert.equal(runs[0].input, 'Global: main / M a.txt')
+  assert.doesNotMatch(runs[0].input, /contenido-secreto|pista-privada|initial/)
+})
+
+test('the repo instructions file wins over the global template', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n', '.orca/commit-instructions.md': 'Del repo: {{branch}}\n' })
+  repo.write('a.txt', 'b\n')
+  const runs = fakeClaude()
+
+  await call(repo.dir, 'generateMessage', {}, { template: 'Global: {{diff}}', model: 'sonnet' })
+
+  assert.equal(runs[0].input, 'Del repo: main\n')
+  // Model, effort and language stay global even with a repo template.
+  assert.equal(runs[0].args[2], 'sonnet')
+})
+
+test('invalid saved settings fall back to the defaults', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  repo.write('a.txt', 'b\n')
+  const runs = fakeClaude()
+
+  await call(repo.dir, 'generateMessage', {}, { language: 'fr', model: 'a b', effort: 42, template: '   ' })
+
+  assert.deepEqual(runs[0].args.slice(0, 5), ['-p', '--model', 'haiku', '--effort', 'low'])
+  assert.match(runs[0].input, /^Genera SOLO el mensaje de commit/)
+  assert.match(runs[0].input, /Conventional Commits en español/)
 })
 
 test('a failing claude is reported as a notice with its error', async () => {

@@ -57,12 +57,17 @@ const SAFE_TOKEN = /^[\w.\-[\]]{1,64}$/
 
 const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.trim() !== ''
 
+export const isValidLanguage = (v: unknown): v is Language => LANGUAGES.includes(v as Language)
+
+/** A model or effort value safe for claude's command line. */
+export const isValidToken = (v: unknown): v is string => typeof v === 'string' && SAFE_TOKEN.test(v)
+
 /** Template priority: repo file > global setting > default. */
 export function resolveConfig(repoTemplate: string | null, settings: GenerateSettings = {}): GenerateConfig {
   const source = nonEmpty(repoTemplate) ? 'repo' : nonEmpty(settings.template) ? 'global' : 'default'
   const template = source === 'repo' ? repoTemplate! : source === 'global' ? (settings.template as string) : DEFAULT_TEMPLATE
-  const language = LANGUAGES.includes(settings.language as Language) ? (settings.language as Language) : 'es'
-  const token = (v: unknown, fallback: string) => (typeof v === 'string' && SAFE_TOKEN.test(v) ? v : fallback)
+  const language = isValidLanguage(settings.language) ? settings.language : 'es'
+  const token = (v: unknown, fallback: string) => (isValidToken(v) ? v : fallback)
   return {
     template,
     source,

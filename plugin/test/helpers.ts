@@ -141,7 +141,7 @@ export async function mountWithWorkspaces(
   return { host, worker }
 }
 
-/** Worker whose focused workspace is `dir`. */
-export function mountOn(dir: string) {
-  return mountWithWorkspaces([{ id: 'wt-1', path: dir }], 'wt-1')
+/** Worker whose focused workspace is `dir`; `settings` seeds the plugin settings. */
+export function mountOn(dir: string, settings?: Record<string, any>) {
+  return mountWithWorkspaces([{ id: 'wt-1', path: dir }], 'wt-1', { settings })
 }

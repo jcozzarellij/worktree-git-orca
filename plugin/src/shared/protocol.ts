@@ -132,3 +132,27 @@ export type GenerateMessageResult = Result<{ message: string }> | (Failure & { c
 export type CancelGenerateInput = { id?: string }
 
 export type CancelGenerateResult = Result<{ cancelled: number }>
+
+/** The commit instructions settings as the ⚙ view edits them (#11). */
+export type CommitSettings = {
+  language: 'es' | 'en' | 'repo'
+  model: string
+  effort: string
+  /** The global template; the default one when none is saved. */
+  template: string
+}
+
+/** settings.get input: the workspace whose repo file is reported. */
+export type SettingsGetInput = { workspaceId?: string }
+
+/**
+ * Saved settings (defaults filled in), the default template for "Restaurar
+ * por defecto", and whether the workspace's repo has its own instructions file
+ * (which wins over the global template).
+ */
+export type SettingsGetResult = Result<{ settings: CommitSettings; defaultTemplate: string; repoInstructions: boolean }>
+
+/** settings.set input. A template equal to the default (or empty) is saved as "use the default". */
+export type SettingsSetInput = Partial<CommitSettings>
+
+export type SettingsSetResult = Result<{ settings: CommitSettings }>

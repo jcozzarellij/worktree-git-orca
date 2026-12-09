@@ -20,6 +20,7 @@
   },
   "capabilities": [
     { "kind": "workspace:read" },
-    { "kind": "workspace:write" }
+    { "kind": "workspace:write" },
+    { "kind": "settings:own" }
   ]
 }
