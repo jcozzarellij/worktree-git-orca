@@ -6,6 +6,7 @@ import { registerHandlers } from './handlers.ts'
 import { fetchHandler, pullHandler, pushHandler } from './remote.ts'
 import { probeCommand, probeHandler } from './probe.ts'
 import { setCheckedHandler } from './selection.ts'
+import { settingsGetHandler, settingsSetHandler } from './settings.ts'
 import { statusHandler } from './status.ts'
 import { registerPanelToggle } from './toggle.ts'
 
@@ -21,7 +22,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     pull: pullHandler,
     push: pushHandler,
     generateMessage: generateMessageHandler,
-    cancelGenerate: cancelGenerateHandler
+    cancelGenerate: cancelGenerateHandler,
+    'settings.get': settingsGetHandler,
+    'settings.set': settingsSetHandler
   })
   registerPanelToggle(orca)
   orca.commands.register('changes-panel.probe', (_args, { signal }) => probeCommand(orca, signal))

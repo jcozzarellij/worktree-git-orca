@@ -18,9 +18,9 @@ import {
   resolveConfig,
   truncateDiff,
   usedVariables,
-  type GenerateSettings,
   type TemplateVariable
 } from './shared/commit-instructions.ts'
+import { readSettings } from './settings.ts'
 import type { FileChange } from './shared/protocol.ts'
 import type {
   CancelGenerateInput,
@@ -59,11 +59,6 @@ let nextId = 0
 function readRepoInstructions(top: string): string | null {
   const file = join(top, REPO_INSTRUCTIONS_FILE)
   return existsSync(file) ? readFileSync(file, 'utf8') : null
-}
-
-/** Plugin settings (template, language, model, effort). Read in ticket #11; defaults until then. */
-async function readSettings(_ctx: HandlerContext): Promise<GenerateSettings> {
-  return {}
 }
 
 const isBinary = (buf: Buffer) => buf.subarray(0, 8000).includes(0)
