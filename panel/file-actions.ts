@@ -50,7 +50,7 @@ export function fileActions(deps: PanelBridge) {
     if (ok) await write('deleteFiles', paths, (n) => `${plural(n)} borrado${n === 1 ? '' : 's'}.`)
   }
 
-  /** Add to VCS (Ctrl+Alt+A): no confirmation, like PyCharm. */
+  /** Add to VCS (Alt+Mayús+A; Ctrl+Alt+A is Orca's): no confirmation, like PyCharm. */
   async function addToVcs(paths: string[]): Promise<void> {
     if (paths.length) await write('addToVcs', paths, (n) => `${plural(n)} añadido${n === 1 ? '' : 's'} a git.`)
   }

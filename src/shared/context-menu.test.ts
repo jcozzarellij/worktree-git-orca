@@ -103,7 +103,7 @@ test('file actions apply to the whole selection, each to the files it makes sens
   assert.deepEqual(find(menu, 'Delete…').action, { type: 'deleteFiles', paths: ['src/a.ts', 'nuevo.txt'] })
   assert.equal(find(menu, 'Delete…').shortcut, 'Supr')
   assert.deepEqual(find(menu, 'Add to VCS').action, { type: 'addToVcs', paths: ['nuevo.txt'] })
-  assert.equal(find(menu, 'Add to VCS').shortcut, 'Ctrl+Alt+A')
+  assert.equal(find(menu, 'Add to VCS').shortcut, 'Alt+Mayús+A')
   const copy = find(menu, 'Copy Path')
   assert.deepEqual(find(copy.submenu, 'Ruta relativa al repositorio').action, { type: 'copyPath', paths: ['src/a.ts', 'nuevo.txt'], absolute: false })
   assert.deepEqual(find(copy.submenu, 'Ruta absoluta').action, { type: 'copyPath', paths: ['src/a.ts', 'nuevo.txt'], absolute: true })
@@ -130,7 +130,7 @@ test('deleted files can be rolled back but not deleted again or opened', () => {
 
 test('a shortcut runs the enabled action of the menu entry that shows it', () => {
   const menu = changesMenu(selectionOf(rows, [fileKey('nuevo.txt')], snap), snap)
-  assert.deepEqual(actionForShortcut(menu, 'Ctrl+Alt+A'), { type: 'addToVcs', paths: ['nuevo.txt'] })
+  assert.deepEqual(actionForShortcut(menu, 'Alt+Mayús+A'), { type: 'addToVcs', paths: ['nuevo.txt'] })
   assert.equal(actionForShortcut(menu, 'Ctrl+Alt+Z'), undefined, 'disabled: nothing to roll back')
   assert.equal(actionForShortcut(menu, 'Nope'), undefined)
 })
@@ -154,7 +154,9 @@ test('key presses map to the shortcut labels the menu shows', () => {
   assert.equal(press('d', 'KeyD', { ctrl: true }), 'Ctrl+D')
   assert.equal(press('d', 'KeyD', { meta: true }), 'Ctrl+D')
   assert.equal(press('z', 'KeyZ', { ctrl: true, alt: true }), 'Ctrl+Alt+Z')
-  assert.equal(press('a', 'KeyA', { ctrl: true, alt: true }), 'Ctrl+Alt+A')
+  // Ctrl+Alt+A is Orca's own (new floating terminal/note/browser): Add to VCS uses Alt+Mayús+A.
+  assert.equal(press('a', 'KeyA', { ctrl: true, alt: true }), null)
+  assert.equal(press('A', 'KeyA', { alt: true, shift: true }), 'Alt+Mayús+A')
   // Alt+Shift+M types different characters per layout: the physical key counts.
   assert.equal(press('Í', 'KeyM', { alt: true, shift: true }), 'Alt+Mayús+M')
   assert.equal(press('F2', 'F2', { ctrl: true }), null)
