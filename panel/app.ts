@@ -4,17 +4,17 @@
 // DOM nodes (no innerHTML with paths). console.warn lines reach
 // `orca plugin logs` (console.log does not).
 import type {
-  CommitInput,
-  CommitResult,
-  GenerateMessageInput,
-  GenerateMessageResult,
-  ProbeResult,
-  SetCheckedResult,
-  StatusResult,
-  StatusSnapshot
+  BranchStatus, CommitInput, CommitResult, GenerateMessageInput, GenerateMessageResult, ProbeResult, RemoteResult,
+  SetCheckedResult, StatusResult, StatusSnapshot
 } from '../src/shared/protocol.ts'
+import { changesMenu, selectionOf, type ChangesAction, type MenuEntry, type Selection } from '../src/shared/context-menu.ts'
 import { checkState, checkedCount, setChecked, toggledValue } from '../src/shared/selection.ts'
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
+import { clickSelect, emptySelection, navigate, pruneSelection, type Arrow } from '../src/shared/tree-selection.ts'
+import { canDrag, dragStart, dropTarget } from '../src/shared/drag.ts'
+import { changelistActions } from './changelists.ts'
+import { isDialogOpen } from './dialog.ts'
+import { closeMenu, isMenuOpen, openMenu, type MenuItem } from './menu.ts'
 import { reportPresence } from './presence.ts'
 
 const POLL_MS = 3000
@@ -29,14 +29,19 @@ const els = {
   expand: $<HTMLButtonElement>('expand'),
   collapse: $<HTMLButtonElement>('collapse'),
   group: $<HTMLButtonElement>('group'),
+  newChangelist: $<HTMLButtonElement>('new-changelist'),
   notice: $<HTMLDivElement>('notice'),
   list: $<HTMLDivElement>('list'),
-  menu: $<HTMLDivElement>('menu'),
   toast: $<HTMLDivElement>('toast'),
   commitZone: $<HTMLDivElement>('commit-zone'),
   counter: $<HTMLSpanElement>('counter'),
   msg: $<HTMLTextAreaElement>('msg'),
   commit: $<HTMLButtonElement>('btn-commit'),
+  commitPush: $<HTMLButtonElement>('btn-push'),
+  amendBox: $<HTMLLabelElement>('amend-box'),
+  amend: $<HTMLSpanElement>('amend'),
+  fetch: $<HTMLButtonElement>('fetch'),
+  pull: $<HTMLButtonElement>('pull'),
   spark: $<HTMLButtonElement>('spark'),
   gear: $<HTMLButtonElement>('gear')
 }
@@ -65,11 +70,18 @@ const state = {
   snapshot: null as StatusSnapshot | null,
   rows: [] as Row[],
   view: loadView(),
-  selected: null as string | null,
+  /** Selected rows (click, Ctrl/Shift+click, arrows); the lead is the current row. */
+  sel: emptySelection(),
+  /** Tracked paths being dragged from this panel; no re-render while set (it would cancel the drag). */
+  dragging: null as string[] | null,
   inFlight: false,
   /** Bumped on every local checkbox change: a status read before it must not undo it. */
   selectionVersion: 0,
-  committing: false
+  /** 'commit' or 'push' (Commit and Push) while a commit request runs. */
+  committing: null as null | 'commit' | 'push',
+  amend: false,
+  /** Remote operation running from the toolbar (Fetch or Pull). */
+  syncing: null as null | 'fetch' | 'pull'
 }
 
 // ── Icons (static markup only) ──
@@ -130,9 +142,10 @@ function checkboxEl(r: Row, checked: ReadonlySet<string>): HTMLElement {
   return cb
 }
 
-function rowEl(r: Row, checked: ReadonlySet<string>): HTMLElement {
-  const row = el('div', 'row' + (state.selected === r.key ? ' sel' : ''))
+function rowEl(r: Row, checked: ReadonlySet<string>, selected: ReadonlySet<string>): HTMLElement {
+  const row = el('div', 'row' + (selected.has(r.key) ? ' sel' : ''))
   row.dataset.key = r.key
+  if (canDrag(r)) row.draggable = true
   row.style.setProperty('--d', String(r.depth))
   if (r.kind === 'group') {
     row.classList.add('g')
@@ -175,15 +188,17 @@ function rowEl(r: Row, checked: ReadonlySet<string>): HTMLElement {
 }
 
 function render(): void {
+  if (state.dragging) return // dragend renders
   const snap = state.snapshot
   els.group.classList.toggle('on', state.view.groupByDir)
   els.list.replaceChildren()
   renderCounter()
   if (!snap) return
   state.rows = buildRows(snap, state.view)
-  if (state.selected && !state.rows.some((r) => r.key === state.selected)) state.selected = null
+  state.sel = pruneSelection(state.sel, state.rows)
   const checked = new Set(snap.checked)
-  els.list.append(...state.rows.map((r) => rowEl(r, checked)))
+  const selected = new Set(state.sel.keys)
+  els.list.append(...state.rows.map((r) => rowEl(r, checked, selected)))
   if (!snap.files.length) els.list.append(el('div', 'empty-state', 'No hay cambios locales.'))
 }
 
@@ -191,7 +206,23 @@ function renderCounter(): void {
   const snap = state.snapshot
   const n = snap ? checkedCount(snap.files, snap.checked) : { checked: 0, total: 0 }
   els.counter.textContent = `${n.checked} de ${n.total} archivo${n.total === 1 ? '' : 's'} marcado${n.total === 1 ? '' : 's'} para commit`
-  els.commit.disabled = state.committing
+  renderCommitActions()
+}
+
+/** Amend checkbox, commit buttons and toolbar Fetch/Pull, with their progress state. */
+function renderCommitActions(): void {
+  els.amend.className = 'cb' + (state.amend ? ' on' : '')
+  els.amend.setAttribute('aria-checked', String(state.amend))
+  els.commit.textContent = state.amend ? 'Amend Commit' : 'Commit'
+  els.commitPush.textContent = state.amend ? 'Amend and Push…' : 'Commit and Push…'
+  els.commit.disabled = els.commitPush.disabled = state.committing !== null
+  els.commit.classList.toggle('busy', state.committing === 'commit')
+  els.commitPush.classList.toggle('busy', state.committing === 'push')
+  // A push from Commit and Push and a Pull/Fetch must not overlap.
+  const remoteBusy = state.syncing !== null || state.committing === 'push'
+  els.fetch.disabled = els.pull.disabled = remoteBusy
+  els.fetch.classList.toggle('busy', state.syncing === 'fetch')
+  els.pull.classList.toggle('busy', state.syncing === 'pull')
 }
 
 function renderHeader(snap: StatusSnapshot | null): void {
@@ -311,30 +342,72 @@ function toggleCheck(r: Row): void {
     })
 }
 
-async function commit(): Promise<void> {
-  if (state.committing) return
+/** Shows the branch a write returned right away, before the next status. */
+function applyBranch(branch: BranchStatus): void {
+  if (!state.snapshot) return
+  state.snapshot.branch = branch
+  renderHeader(state.snapshot)
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+async function commit(push = false): Promise<void> {
+  if (state.committing || (push && state.syncing)) return
   if (generationId) {
     toast('Espera a que termine la generación del mensaje (o cancélala con ✨).', 'err')
     return
   }
-  state.committing = true
-  renderCounter()
-  // Options (amend, push) join this input in ticket #9.
-  const input: CommitInput = { ...wsInput(), message: els.msg.value }
+  state.committing = push ? 'push' : 'commit'
+  renderCommitActions()
+  const input: CommitInput = { ...wsInput(), message: els.msg.value, amend: state.amend, push }
   try {
     const res = await enqueueWrite(() => request<CommitResult>('commit', input))
     if (res.ok) {
       els.msg.value = ''
-      toast(`Commit ${res.hash} creado con ${res.files.length} archivo${res.files.length === 1 ? '' : 's'}.`, 'ok')
+      state.amend = false
+      applyBranch(res.branch)
+      const what = input.amend ? 'enmendado' : 'creado'
+      const files = res.files.length ? ` con ${plural(res.files.length, 'archivo')}` : ''
+      const pushed = push ? ` y subido a ${res.branch.upstream ?? 'origin'}` : ''
+      toast(`Commit ${res.hash} ${what}${files}${pushed}.`, 'ok')
     } else {
       toast(res.command ? `${res.error}\n${res.command}` : res.error, 'err')
-      if (!input.message.trim()) els.msg.focus()
+      if (!input.message.trim() && !input.amend) els.msg.focus()
     }
   } catch (err) {
     toast(failureText(err), 'err')
   } finally {
-    state.committing = false
-    renderCounter()
+    state.committing = null
+    renderCommitActions()
+    void refresh()
+  }
+}
+
+/** Fetch / Pull from the toolbar: progress on the button, ↑/↓ updated after. */
+async function sync(kind: 'fetch' | 'pull'): Promise<void> {
+  if (state.syncing || state.committing === 'push') return
+  state.syncing = kind
+  renderCommitActions()
+  try {
+    // Pull changes the working tree: queue it behind pending checkbox writes.
+    const run = () => request<RemoteResult>(kind, wsInput())
+    const res = kind === 'pull' ? await enqueueWrite(run) : await run()
+    if (res.ok) {
+      applyBranch(res.branch)
+      const { behind, upstream } = res.branch
+      if (kind === 'fetch') {
+        toast(upstream ? `Fetch: ${behind ? `${plural(behind, 'commit')} por bajar de ${upstream}` : `al día con ${upstream}`}.` : 'Fetch hecho (la rama no tiene upstream).', 'ok')
+      } else {
+        toast(upstream ? `Pull: al día con ${upstream}.` : 'Pull hecho.', 'ok')
+      }
+    } else {
+      toast(res.command ? `${res.error}\n${res.command}` : res.error, 'err')
+    }
+  } catch (err) {
+    toast(failureText(err), 'err')
+  } finally {
+    state.syncing = null
+    renderCommitActions()
     void refresh()
   }
 }
@@ -409,7 +482,7 @@ els.gear.addEventListener('click', () => toast('La configuración de las instruc
 document.addEventListener(
   'keydown',
   (e) => {
-    if (e.ctrlKey && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'g') {
+    if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === 'KeyG' && !isDialogOpen()) {
       e.preventDefault()
       void generateMessage()
     }
@@ -418,6 +491,15 @@ document.addEventListener(
 )
 
 els.commit.addEventListener('click', () => void commit())
+els.commitPush.addEventListener('click', () => void commit(true))
+els.amendBox.addEventListener('click', (e) => {
+  e.preventDefault()
+  if (state.committing) return
+  state.amend = !state.amend
+  renderCommitActions()
+})
+els.fetch.addEventListener('click', () => void sync('fetch'))
+els.pull.addEventListener('click', () => void sync('pull'))
 els.msg.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault()
@@ -439,13 +521,23 @@ function toggleOpen(r: Row): void {
   render()
 }
 
+/** Brings the current row into view after keyboard navigation. */
+function revealLead(): void {
+  const key = state.sel.lead
+  if (!key) return
+  Array.from(els.list.querySelectorAll<HTMLElement>('.row')).find((n) => n.dataset.key === key)?.scrollIntoView({ block: 'nearest' })
+}
+
 els.list.addEventListener('click', (e) => {
   const target = e.target as HTMLElement
   const r = rowOf(target.closest<HTMLElement>('.row')?.dataset.key)
-  state.selected = r?.key ?? null
-  if (r && target.closest('.cb')) toggleCheck(r)
-  else if (r && r.kind !== 'file' && target.closest('.chev')) toggleOpen(r)
-  else render()
+  // Checkbox and chevron act on their row without touching a multi-selection.
+  if (r && target.closest('.cb')) { toggleCheck(r); return }
+  if (r && r.kind !== 'file' && target.closest('.chev:not(.none)')) { toggleOpen(r); return }
+  state.sel = r
+    ? clickSelect(state.sel, state.rows, r.key, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })
+    : emptySelection()
+  render()
 })
 
 els.list.addEventListener('dblclick', (e) => {
@@ -453,13 +545,82 @@ els.list.addEventListener('dblclick', (e) => {
   if (r && r.kind !== 'file' && !(e.target as HTMLElement).closest('.chev, .cb')) toggleOpen(r)
 })
 
-// Space checks or unchecks the selected row, like clicking its checkbox.
+const ARROWS: Record<string, Arrow> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
+
+// Arrows move the selection (Shift+↑/↓ extend it), → opens or enters, ← closes
+// or goes to the parent. Space checks or unchecks the current row.
 els.list.addEventListener('keydown', (e) => {
-  if (e.key !== ' ' || e.ctrlKey || e.altKey || e.metaKey) return
-  const r = rowOf(state.selected ?? undefined)
+  if (e.ctrlKey || e.altKey || e.metaKey || isMenuOpen() || isDialogOpen()) return
+  const arrow = ARROWS[e.key]
+  if (arrow) {
+    e.preventDefault()
+    const res = navigate(state.sel, state.rows, arrow, e.shiftKey)
+    state.sel = res.selection
+    if (res.setOpen) {
+      const r = rowOf(res.setOpen.key)
+      if (r && r.kind !== 'file' && r.open !== res.setOpen.open) { toggleOpen(r); return }
+    }
+    render()
+    revealLead()
+    return
+  }
+  if (e.key !== ' ') return
+  const r = rowOf(state.sel.lead ?? undefined)
   if (!r) return
   e.preventDefault()
   toggleCheck(r)
+})
+
+// ── Drag between changelists ──
+
+function clearDrop(): void {
+  els.list.querySelectorAll('.row.drop').forEach((n) => n.classList.remove('drop'))
+}
+
+const rowKeyAt = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('.row')?.dataset.key
+
+els.list.addEventListener('dragstart', (e) => {
+  const key = rowKeyAt(e)
+  const start = key && state.snapshot ? dragStart(state.sel, state.rows, key, state.snapshot) : null
+  if (!start || !e.dataTransfer) { e.preventDefault(); return }
+  state.dragging = start.paths
+  if (start.selection !== state.sel) {
+    // Re-rendering now would cancel the drag: mark the new selection in place.
+    state.sel = start.selection
+    els.list.querySelectorAll<HTMLElement>('.row').forEach((n) => n.classList.toggle('sel', n.dataset.key === key))
+  }
+  e.dataTransfer.effectAllowed = 'move'
+  e.dataTransfer.setData('text/plain', start.paths.join('\n'))
+})
+
+els.list.addEventListener('dragover', (e) => {
+  if (!state.dragging || !state.snapshot) return
+  const target = dropTarget(state.rows, rowKeyAt(e), state.dragging, state.snapshot)
+  clearDrop()
+  if (!target) { if (e.dataTransfer) e.dataTransfer.dropEffect = 'none'; return }
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  els.list.querySelectorAll<HTMLElement>('.row.g').forEach((n) => n.classList.toggle('drop', n.dataset.key === target.highlight))
+})
+
+els.list.addEventListener('dragleave', (e) => {
+  if (!els.list.contains(e.relatedTarget as Node | null)) clearDrop()
+})
+
+els.list.addEventListener('drop', (e) => {
+  e.preventDefault()
+  clearDrop()
+  const paths = state.dragging
+  state.dragging = null
+  if (!paths || !state.snapshot) return
+  const target = dropTarget(state.rows, rowKeyAt(e), paths, state.snapshot)
+  if (target) void changelists.move(target.paths, target.changelistId)
+})
+
+els.list.addEventListener('dragend', () => {
+  state.dragging = null
+  clearDrop()
+  render()
 })
 
 els.refresh.addEventListener('click', () => void refresh())
@@ -481,28 +642,55 @@ els.group.addEventListener('click', () => {
 
 // ── Context menu ──
 
-type MenuItem = { label: string; run?: () => void } | 'sep'
+const changelists = changelistActions({
+  snapshot: () => state.snapshot,
+  request,
+  wsInput,
+  refresh,
+  toast
+})
 
-function openMenu(x: number, y: number, items: MenuItem[]): void {
-  const menu = els.menu
-  menu.replaceChildren()
-  for (const item of items) {
-    if (item === 'sep') { menu.append(el('div', 'msep')); continue }
-    const mi = el('div', 'mi' + (item.run ? '' : ' dis'), item.label)
-    if (item.run) {
-      const run = item.run
-      mi.addEventListener('click', () => { closeMenu(); run() })
-    }
-    menu.append(mi)
-  }
-  menu.hidden = false
-  const r = menu.getBoundingClientRect()
-  menu.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 4))}px`
-  menu.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height - 4))}px`
+/** Keys of the selected rows, in tree order: menu actions apply to all of them. */
+function selectedKeys(): string[] {
+  return state.sel.keys
 }
 
-function closeMenu(): void {
-  els.menu.hidden = true
+function currentSelection(): Selection | null {
+  return state.snapshot ? selectionOf(state.rows, selectedKeys(), state.snapshot) : null
+}
+
+function runAction(a: ChangesAction): void {
+  switch (a.type) {
+    case 'newChangelist': void changelists.create(a.paths); break
+    case 'editChangelist': {
+      const cl = state.snapshot?.changelists.find((c) => c.id === a.id)
+      if (cl) void changelists.edit(cl)
+      break
+    }
+    case 'setActive': void changelists.setActive(a.id); break
+    case 'deleteChangelist': void changelists.remove(a.id); break
+    case 'moveFiles': void changelists.move(a.paths, a.to); break
+    case 'copyPath': {
+      const text = a.paths.join('\n')
+      toast(copyText(text) ? `Copiado: ${text}` : 'No se pudo copiar.')
+      break
+    }
+    case 'expandAll': els.expand.click(); break
+    case 'collapseAll': els.collapse.click(); break
+    case 'refresh': void refresh(); break
+  }
+}
+
+/** Model entries (pure, tested) → menu items with closures. */
+function toItems(entries: MenuEntry<ChangesAction>[]): MenuItem[] {
+  return entries.map((e) => e === 'sep' ? e : {
+    label: e.label,
+    disabled: !e.enabled,
+    shortcut: e.shortcut,
+    detail: e.detail,
+    run: e.action ? () => runAction(e.action!) : undefined,
+    submenu: e.submenu ? toItems(e.submenu) : undefined
+  })
 }
 
 /** Copies inside the user's gesture: async clipboard is blocked in the frame. */
@@ -536,27 +724,37 @@ document.addEventListener('contextmenu', (e) => {
   // Leave editable fields to Orca's own Cut/Copy/Paste menu.
   if (target.closest('textarea, input, [contenteditable="true"]')) return
   e.preventDefault()
+  if (isDialogOpen()) return
+  // Right-click on a row that is not selected makes it the selection (PyCharm).
   const r = rowOf(target.closest<HTMLElement>('.row')?.dataset.key)
-  if (r) { state.selected = r.key; render() }
-  const path = r?.kind === 'file' ? r.file.path : r?.kind === 'dir' ? r.dirPath : undefined
+  if (r && !selectedKeys().includes(r.key)) { state.sel = clickSelect(state.sel, state.rows, r.key, { ctrl: false, shift: false }); render() }
+  els.list.focus()
+  const sel = currentSelection()
+  const items: MenuItem[] = sel && state.snapshot ? toItems(changesMenu(sel, state.snapshot)) : []
   openMenu(e.clientX, e.clientY, [
-    { label: 'Copy Path', run: path ? () => toast(copyText(path) ? `Copiado: ${path}` : 'No se pudo copiar.') : undefined },
-    'sep',
-    { label: 'Expandir todo', run: () => els.expand.click() },
-    { label: 'Colapsar todo', run: () => els.collapse.click() },
-    'sep',
-    { label: 'Refresh', run: () => void refresh() },
+    ...items,
+    ...(items.length ? ['sep' as const] : []),
     { label: 'Probe git / claude', run: () => void runProbe() }
-  ])
+  ], { onClose: () => els.list.focus() })
 })
 
-document.addEventListener('mousedown', (e) => {
-  if (!els.menu.hidden && !els.menu.contains(e.target as Node)) closeMenu()
-})
+// PyCharm shortcuts of this ticket: F2 edits the changelist, Alt+Mayús+M moves.
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeMenu()
+  if (isMenuOpen() || isDialogOpen()) return
+  if ((e.target as HTMLElement).closest('textarea, input, select, [contenteditable="true"]')) return
+  const sel = currentSelection()
+  if (!sel) return
+  if (e.key === 'F2') {
+    e.preventDefault()
+    if (sel.changelist) void changelists.edit(sel.changelist)
+  } else if (e.altKey && e.shiftKey && e.code === 'KeyM') {
+    e.preventDefault()
+    if (sel.tracked.length) void changelists.moveDialog(sel.tracked)
+    else if (sel.unversioned.length) toast('Los archivos sin versionar no se pueden mover a una changelist; añádelos antes a git.')
+  }
 })
-window.addEventListener('blur', closeMenu)
+
+els.newChangelist.addEventListener('click', () => void changelists.create())
 
 // ── Startup ──
 
@@ -574,7 +772,7 @@ orca.on('theme', ({ colorScheme }) => console.warn('[changes] theme ' + colorSch
 orca.on('workspace.changed', (payload: any) => {
   // Frames only see identity:/folder: ids; with none the worker uses the focused workspace.
   const next = payload?.context?.workspaceId ?? null
-  if (next !== state.workspaceId) state.selected = null
+  if (next !== state.workspaceId) { state.sel = emptySelection(); closeMenu() }
   state.workspaceId = next
   void refresh()
 })
