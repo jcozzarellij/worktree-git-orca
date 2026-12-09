@@ -3,7 +3,16 @@
 // (pure, tested); this file only renders it and handles input. Rendering builds
 // DOM nodes (no innerHTML with paths). console.warn lines reach
 // `orca plugin logs` (console.log does not).
-import type { CommitInput, CommitResult, ProbeResult, SetCheckedResult, StatusResult, StatusSnapshot } from '../src/shared/protocol.ts'
+import type {
+  CommitInput,
+  CommitResult,
+  GenerateMessageInput,
+  GenerateMessageResult,
+  ProbeResult,
+  SetCheckedResult,
+  StatusResult,
+  StatusSnapshot
+} from '../src/shared/protocol.ts'
 import { checkState, checkedCount, setChecked, toggledValue } from '../src/shared/selection.ts'
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
 import { reportPresence } from './presence.ts'
@@ -27,7 +36,9 @@ const els = {
   commitZone: $<HTMLDivElement>('commit-zone'),
   counter: $<HTMLSpanElement>('counter'),
   msg: $<HTMLTextAreaElement>('msg'),
-  commit: $<HTMLButtonElement>('btn-commit')
+  commit: $<HTMLButtonElement>('btn-commit'),
+  spark: $<HTMLButtonElement>('spark'),
+  gear: $<HTMLButtonElement>('gear')
 }
 
 type View = { groupByDir: boolean; collapsed: Set<string> }
@@ -302,6 +313,10 @@ function toggleCheck(r: Row): void {
 
 async function commit(): Promise<void> {
   if (state.committing) return
+  if (generationId) {
+    toast('Espera a que termine la generación del mensaje (o cancélala con ✨).', 'err')
+    return
+  }
   state.committing = true
   renderCounter()
   // Options (amend, push) join this input in ticket #9.
@@ -323,6 +338,84 @@ async function commit(): Promise<void> {
     void refresh()
   }
 }
+
+// ── AI commit message (✨) ──
+
+/** claude can take a while: the request may wait up to the bridge's maximum. */
+const GENERATE_TIMEOUT_MS = 120_000
+let generationId: string | null = null
+let generationSeq = 0
+
+function setGenerating(on: boolean): void {
+  els.spark.classList.toggle('busy', on)
+  els.spark.title = on
+    ? 'Generando… clic para cancelar'
+    : 'Generar mensaje con IA (Ctrl+Alt+G) — usa lo escrito como pista'
+  els.msg.classList.toggle('gen', on)
+  els.msg.readOnly = on
+}
+
+/** Replaces the box's text as one edit, so Ctrl+Z brings the previous text back. */
+function replaceMessage(text: string): void {
+  els.msg.focus()
+  els.msg.select()
+  if (!document.execCommand('insertText', false, text)) els.msg.value = text
+}
+
+/** ✨ / Ctrl+Alt+G: generates the message from the commit selection; a second press cancels. */
+async function generateMessage(): Promise<void> {
+  if (generationId) {
+    const id = generationId
+    try {
+      await request('cancelGenerate', { id })
+    } catch (err) {
+      toast(failureText(err), 'err')
+    }
+    return
+  }
+  if (state.snapshot && !state.snapshot.checked.length) {
+    toast('Marca al menos un archivo para generar el mensaje de commit.', 'err')
+    return
+  }
+  const id = `panel-${Date.now()}-${++generationSeq}`
+  generationId = id
+  const hint = els.msg.value.trim()
+  setGenerating(true)
+  try {
+    // Checkbox writes still queued must land first: the worker reads the saved selection.
+    await writeQueue
+    const input: GenerateMessageInput = { ...wsInput(), hint, id }
+    const res = (await orca.plugin.request('generateMessage', input as any, { timeoutMs: GENERATE_TIMEOUT_MS })) as GenerateMessageResult
+    setGenerating(false)
+    if (res.ok) {
+      replaceMessage(res.message)
+      toast(`Mensaje generado${hint ? ' usando tu pista' : ''}. Ctrl+Z para deshacer.`, 'ok')
+    } else if ('cancelled' in res && res.cancelled) {
+      toast('Generación cancelada.')
+    } else {
+      toast(res.command ? `${res.error}\n${res.command}` : res.error, 'err')
+    }
+  } catch (err) {
+    toast(failureText(err), 'err')
+  } finally {
+    if (generationId === id) generationId = null
+    setGenerating(false)
+  }
+}
+
+els.spark.addEventListener('click', () => void generateMessage())
+// The instructions config view arrives with ticket #11.
+els.gear.addEventListener('click', () => toast('La configuración de las instrucciones de commit llega en el siguiente ticket (#11).'))
+document.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.ctrlKey && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'g') {
+      e.preventDefault()
+      void generateMessage()
+    }
+  },
+  true
+)
 
 els.commit.addEventListener('click', () => void commit())
 els.msg.addEventListener('keydown', (e) => {
