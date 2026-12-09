@@ -15,3 +15,7 @@ Contexto único: un `GLOSSARY.md` en la raíz más `docs/adr/`. Ver `docs/agents
 ## Plugin de Orca (`plugin/`)
 
 API, gotchas de Windows y atajos reservados por Orca: `docs/orca-plugin/api.md`. Tests: `docs/orca-plugin/testing.md`. Verificar en el Orca real: `docs/orca-plugin/dev-loop.md`. Gate de cada cambio: `npm run check` (lo ejecuta el hook `.githooks/pre-commit`).
+
+## Commits y PRs
+
+Los mensajes de commit y las descripciones de PR terminan en el propio mensaje: sin `Co-Authored-By`, "Generated with Claude" ni ninguna otra autoría o coautoría de Claude/Anthropic.
