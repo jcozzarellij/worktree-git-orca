@@ -115,6 +115,9 @@ export type CommitInput = { workspaceId?: string; message: string; amend?: boole
 /** A commit made from the commit selection, with the branch after it (and after the push). */
 export type CommitResult = Result<{ hash: string; files: string[]; branch: BranchStatus }>
 
+/** lastCommitMessage: the full message of HEAD, null before the first commit (Amend prefills it). */
+export type LastCommitMessageResult = Result<{ message: string | null }>
+
 /** fetch, pull and push: the branch with ↑/↓ after the operation. */
 export type RemoteResult = Result<{ branch: BranchStatus }>
 

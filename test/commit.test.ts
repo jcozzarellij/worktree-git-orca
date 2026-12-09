@@ -250,3 +250,21 @@ test('commit handles deleted and renamed files and paths with glob characters', 
   const status = await call(repo.dir, 'status')
   assert.deepEqual(status.files.map((f: any) => f.path), ['x.txt'])
 })
+
+test('lastCommitMessage gives the full message of the last commit, for Amend to prefill', async () => {
+  const repo = makeRepo()
+  repo.write('a.txt', 'a\n')
+  repo.git('add', 'a.txt')
+  repo.git('commit', '-q', '-m', 'feat: añade a', '-m', 'Cuerpo con detalle.')
+
+  const res = await call(repo.dir, 'lastCommitMessage')
+
+  assert.deepEqual(res, { ok: true, message: 'feat: añade a\n\nCuerpo con detalle.' })
+})
+
+test('lastCommitMessage in a repo without commits gives null', async () => {
+  const repo = makeRepo()
+  repo.git('checkout', '-q', '--orphan', 'vacia')
+
+  assert.deepEqual(await call(repo.dir, 'lastCommitMessage'), { ok: true, message: null })
+})

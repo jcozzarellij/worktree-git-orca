@@ -4,10 +4,11 @@
 // DOM nodes (no innerHTML with paths). console.warn lines reach
 // `orca plugin logs` (console.log does not).
 import type {
-  BranchStatus, CommitInput, CommitResult, GenerateMessageInput, GenerateMessageResult, RemoteResult,
+  BranchStatus, CommitInput, CommitResult, GenerateMessageInput, GenerateMessageResult, LastCommitMessageResult, RemoteResult,
   SetCheckedResult, StatusResult, StatusSnapshot
 } from '../src/shared/protocol.ts'
 import { actionForShortcut, changesMenu, selectionOf, type ChangesAction, type MenuEntry, type Selection } from '../src/shared/context-menu.ts'
+import { amendOff, amendOn, type AmendDraft } from '../src/shared/amend.ts'
 import { absolutePath } from '../src/shared/paths.ts'
 import { checkState, checkedCount, setChecked, toggledValue } from '../src/shared/selection.ts'
 import { buildRows, containerKeys, defaultCollapsed, type Row } from '../src/shared/tree.ts'
@@ -386,7 +387,7 @@ async function commit(push = false): Promise<void> {
     const res = await enqueueWrite(() => request<CommitResult>('commit', input))
     if (res.ok) {
       els.msg.value = ''
-      state.amend = false
+      setAmend(false)
       applyBranch(res.branch)
       const what = input.amend ? 'enmendado' : 'creado'
       const files = res.files.length ? ` con ${plural(res.files.length, 'archivo')}` : ''
@@ -514,11 +515,41 @@ document.addEventListener(
 
 els.commit.addEventListener('click', () => void commit())
 els.commitPush.addEventListener('click', () => void commit(true))
+// ── Amend: prefills the last commit's message (src/shared/amend.ts) ──
+
+let amendDraft: AmendDraft | null = null
+/** Bumped on every Amend change: a late lastCommitMessage answer is dropped. */
+let amendSeq = 0
+
+function setAmend(on: boolean): void {
+  state.amend = on
+  amendSeq++
+  if (!on) {
+    els.msg.value = amendOff(els.msg.value, amendDraft)
+    amendDraft = null
+  }
+  renderCommitActions()
+  if (on) void prefillAmend(amendSeq)
+}
+
+async function prefillAmend(seq: number): Promise<void> {
+  if (els.msg.value.trim()) return
+  let res: LastCommitMessageResult
+  try {
+    res = await request<LastCommitMessageResult>('lastCommitMessage', wsInput())
+  } catch {
+    return // the box just stays empty: an empty Amend message keeps the previous one
+  }
+  if (seq !== amendSeq || !res.ok || generationId) return
+  const next = amendOn(els.msg.value, res.message)
+  amendDraft = next.draft
+  els.msg.value = next.text
+}
+
 els.amendBox.addEventListener('click', (e) => {
   e.preventDefault()
   if (state.committing) return
-  state.amend = !state.amend
-  renderCommitActions()
+  setAmend(!state.amend)
 })
 els.fetch.addEventListener('click', () => void sync('fetch'))
 els.pull.addEventListener('click', () => void sync('pull'))

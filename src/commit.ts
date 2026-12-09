@@ -4,10 +4,10 @@
 // every other index entry as it was.
 // `amend` rewrites the last commit (`--amend --only`); `push` pushes right
 // after a successful commit.
-import { GitError, git, gitWithPaths } from './git.ts'
+import { GitError, git, gitWithPaths, runGit } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
 import { pushBranch } from './remote.ts'
-import type { CommitInput, CommitResult } from './shared/protocol.ts'
+import type { CommitInput, CommitResult, LastCommitMessageResult } from './shared/protocol.ts'
 import { updateReconciled } from './selection.ts'
 import { branchOf } from './status.ts'
 
@@ -68,4 +68,12 @@ export async function commitHandler(input: Partial<CommitInput>, ctx: HandlerCon
     }
   }
   return { ok: true, hash, files: paths.sort(), branch }
+}
+
+/** The last commit's full message, for the panel to prefill when Amend is checked. */
+export async function lastCommitMessageHandler(_input: unknown, ctx: HandlerContext): Promise<LastCommitMessageResult> {
+  const top = await ctx.repoTop()
+  const head = await runGit(top, ['rev-parse', '--verify', '-q', 'HEAD'], ctx.signal)
+  if (head.code !== 0) return { ok: true, message: null }
+  return { ok: true, message: (await git(top, ['log', '-1', '--format=%B', 'HEAD'], ctx.signal)).trim() }
 }
