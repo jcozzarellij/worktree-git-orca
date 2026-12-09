@@ -230,6 +230,19 @@ test('openInEditor maps repo paths into a folder workspace that sits inside the 
   }
 })
 
+test('openInEditor also takes a single path, as the diff view sends it', async () => {
+  const repo = makeRepo()
+  const { worker, host } = await mountWithWorkspaces([{ id: 'wt-1', path: repo.dir }], 'wt-1')
+  try {
+    host.respond('editor.open', { opened: true })
+    const res: any = await worker.request('openInEditor', { path: 'README.md' })
+    assert.deepEqual(res, { ok: true, opened: ['README.md'] })
+    assert.deepEqual(host.callsOf('editor.open'), [{ workspaceId: 'wt-1', path: 'README.md' }])
+  } finally {
+    await worker.deactivate()
+  }
+})
+
 test('openInEditor reports a host failure as a notice', async () => {
   const repo = makeRepo()
   const { worker } = await mountWithWorkspaces([{ id: 'wt-1', path: repo.dir }], 'wt-1')

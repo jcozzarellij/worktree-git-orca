@@ -1,5 +1,5 @@
 import { afterEach, assert, test } from 'orca/testing'
-import { cleanupTemps, makeRepo, mountOn, type Repo } from './helpers.ts'
+import { cleanupTemps, cloneRemote, makeBareRemote, makeRepo, mountOn, type Repo } from './helpers.ts'
 
 afterEach(cleanupTemps)
 
@@ -110,6 +110,109 @@ test('commit adds checked unversioned files and leaves unchecked ones untracked'
   assert.deepEqual(lastCommitFiles(repo), ['carpeta nueva/señal ñandú.txt'])
   const status = await call(repo.dir, 'status')
   assert.deepEqual(status.files.map((f: any) => [f.path, f.status]), [['otro.txt', '?']])
+})
+
+const commitCount = (repo: Repo) => Number(repo.git('rev-list', '--count', 'HEAD').trim())
+
+test('amend with a message rewrites the last commit with the checked files and the new message', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  repo.write('b.txt', 'b\n')
+  repo.commitAll('feat: b')
+  repo.write('a.txt', 'a2\n')
+
+  const res = await call(repo.dir, 'commit', { message: 'feat: a y b', amend: true })
+
+  assert.equal(res.ok, true)
+  assert.equal(commitCount(repo), 2)
+  assert.deepEqual(lastCommitFiles(repo), ['a.txt', 'b.txt'])
+  assert.equal(lastMessage(repo), 'feat: a y b')
+  assert.deepEqual((await call(repo.dir, 'status')).files, [])
+})
+
+test('amend with an empty message keeps the previous message', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  repo.write('b.txt', 'b\n')
+  repo.commitAll('feat: b\n\ncuerpo ñ')
+  repo.write('a.txt', 'a2\n')
+
+  const res = await call(repo.dir, 'commit', { message: '', amend: true })
+
+  assert.equal(res.ok, true)
+  assert.equal(commitCount(repo), 2)
+  assert.deepEqual(lastCommitFiles(repo), ['a.txt', 'b.txt'])
+  assert.equal(lastMessage(repo), 'feat: b\n\ncuerpo ñ')
+})
+
+test('amend without checked files only changes the message, leaving the index alone', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n', 'b.txt': 'b\n' })
+  repo.write('c.txt', 'c\n')
+  repo.commitAll('feat: c')
+  repo.write('a.txt', 'a2\n')
+  repo.write('b.txt', 'b2\n')
+  repo.git('add', 'b.txt')
+  await call(repo.dir, 'setChecked', { paths: ['a.txt', 'b.txt'], checked: false })
+
+  const res = await call(repo.dir, 'commit', { message: 'feat: c renombrado', amend: true })
+
+  assert.equal(res.ok, true)
+  assert.equal(commitCount(repo), 2)
+  assert.deepEqual(lastCommitFiles(repo), ['c.txt'])
+  assert.equal(lastMessage(repo), 'feat: c renombrado')
+  assert.deepEqual(res.files, [])
+  assert.deepEqual(staged(repo), ['b.txt'])
+})
+
+test('amend without checked files and without a message fails and changes nothing', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  const head = repo.git('rev-parse', 'HEAD')
+
+  const res = await call(repo.dir, 'commit', { message: '', amend: true })
+
+  assert.equal(res.ok, false)
+  assert.equal(repo.git('rev-parse', 'HEAD'), head)
+})
+
+test('commit returns the branch with ↑ updated', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  makeBareRemote(repo)
+  repo.write('a.txt', 'a2\n')
+
+  const res = await call(repo.dir, 'commit', { message: 'feat: a' })
+
+  assert.equal(res.ok, true)
+  assert.deepEqual(res.branch, { name: 'main', upstream: 'origin/main', ahead: 1, behind: 0 })
+})
+
+test('commit and push on a branch without upstream commits, creates the upstream and pushes', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  const remote = makeBareRemote(repo)
+  repo.git('switch', '-q', '-c', 'feature')
+  repo.write('a.txt', 'a2\n')
+
+  const res = await call(repo.dir, 'commit', { message: 'feat: a', push: true })
+
+  assert.equal(res.ok, true)
+  assert.deepEqual(res.branch, { name: 'feature', upstream: 'origin/feature', ahead: 0, behind: 0 })
+  assert.equal(cloneRemote(remote).git('log', '-1', '--format=%s', 'origin/feature').trim(), 'feat: a')
+})
+
+test('commit and push with a rejected push keeps the commit and reports the rejection', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  const remote = makeBareRemote(repo)
+  const other = cloneRemote(remote)
+  other.write('r.txt', 'r\n')
+  other.commitAll('feat: remote')
+  other.git('push', '-q')
+  repo.write('a.txt', 'a2\n')
+
+  const res = await call(repo.dir, 'commit', { message: 'feat: local', push: true })
+
+  assert.equal(res.ok, false)
+  assert.match(res.error, /commit .*creado/i)
+  assert.match(res.error, /rechaz/i)
+  assert.equal(lastMessage(repo), 'feat: local')
+  assert.deepEqual((await call(repo.dir, 'status')).files, [])
+  assert.equal(cloneRemote(remote).git('log', '-1', '--format=%s').trim(), 'feat: remote')
 })
 
 test('commit handles deleted and renamed files and paths with glob characters', async () => {

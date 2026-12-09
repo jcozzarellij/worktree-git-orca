@@ -6,12 +6,12 @@ import { git } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
 import { reconcile } from './shared/changelists.ts'
 import { parseNumstatZ, parsePorcelainV2, type LineCounts, type PorcelainStatus } from './shared/porcelain.ts'
-import type { FileEntry, StatusResult } from './shared/protocol.ts'
+import type { BranchStatus, FileEntry, StatusResult } from './shared/protocol.ts'
 
 export const STATUS_ARGS = ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all']
 
 /** Tree object of an empty repository: what "HEAD" means before the first commit. */
-const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
 /** Reads and parses `git status` for the repository containing `cwd`. */
 export async function readStatus(cwd: string, signal?: AbortSignal): Promise<PorcelainStatus> {
@@ -26,6 +26,12 @@ export async function repoRoot(cwd: string, signal?: AbortSignal): Promise<strin
   } catch {
     return top
   }
+}
+
+/** Branch name, upstream and ↑/↓ as the panel header shows them. */
+export function branchOf(status: PorcelainStatus): BranchStatus {
+  const b = status.branch
+  return { name: b?.head ?? null, upstream: b?.upstream ?? null, ahead: b?.ahead ?? 0, behind: b?.behind ?? 0 }
 }
 
 /** Added/removed lines of every versioned change (index + worktree) against HEAD. */
@@ -53,12 +59,11 @@ export async function statusHandler(_input: unknown, ctx: HandlerContext): Promi
       changelistId: f.status === '?' ? null : state.assignments[f.path] ?? state.activeId
     }
   })
-  const b = status.branch
   return {
     ok: true,
     workspace,
     root,
-    branch: { name: b?.head ?? null, upstream: b?.upstream ?? null, ahead: b?.ahead ?? 0, behind: b?.behind ?? 0 },
+    branch: branchOf(status),
     files,
     changelists: state.changelists,
     activeId: state.activeId,
