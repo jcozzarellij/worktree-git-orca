@@ -16,7 +16,7 @@ export type RemoteSyncDeps = PanelBridge & {
 }
 
 
-export function remoteSync(deps: RemoteSyncDeps): void {
+export function remoteSync(deps: RemoteSyncDeps) {
   const fetchBtn = document.getElementById('fetch') as HTMLButtonElement
   const pullBtn = document.getElementById('pull') as HTMLButtonElement
 
@@ -51,4 +51,5 @@ export function remoteSync(deps: RemoteSyncDeps): void {
   pullBtn.addEventListener('click', () => void sync('pull'))
   deps.activity.onChange(render)
   render()
+  return { pull: () => sync('pull') }
 }

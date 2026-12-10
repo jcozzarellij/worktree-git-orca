@@ -149,7 +149,7 @@ await orca.host.call('editor.open', { workspaceId, path: 'src/a b/ñ.ts' })  // 
 
 ### Only through the orca CLI
 Some of Orca's own UI has no host method; the `orca` CLI reaches it. Run it from the worker through `orcaCli()` in `plugin/src/orca-cli.ts` (finds `orca.cmd`, goes through cmd.exe; tests swap it with `setOrcaCliRunner`). List the rest with `orca --help`; `orca agent-context` prints every command's schema.
-- **Orca's diff tab** (the one its Source Control opens): `orca file diff <path> [--staged] --worktree path:<workspace root> --focus --json`. `<path>` is relative to the workspace root. Without `--staged` it shows unstaged changes (also for untracked files); with it, the index. `--focus` switches the window to it. Verified live; used by `openDiff` in `plugin/src/diff.ts`.
+- **Orca's diff tab** (the one its Source Control opens): `orca file diff <path> [--staged] --worktree path:<workspace root> --focus --json`. `<path>` is relative to the workspace root. Without `--staged` it shows unstaged changes (also for untracked files); with it, the index. `--focus` switches the window to it. Verified live; used by `openDiff` in `plugin/src/diff.ts`. It has no commit or revision option: a file's diff in a past commit cannot open there, so the pending commits section draws it in its own viewer (`plugin/panel/pending.ts`).
 - **Show a plugin panel**: `orca plugin open <key> --panel <id>` (see above).
 - **Open a file as a tab without a workspace id**: `orca file open <path> --worktree …` (`editor.open` is the host method when the id is at hand).
 

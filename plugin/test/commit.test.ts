@@ -213,7 +213,7 @@ test('commit and push on a branch without upstream commits, creates the upstream
   assert.equal(cloneRemote(remote).git('log', '-1', '--format=%s', 'origin/feature').trim(), 'feat: a')
 })
 
-test('commit and push with a rejected push keeps the commit and reports the rejection', async () => {
+test('commit and push behind the remote keeps the commit, pushes nothing and reports the incoming commits', async () => {
   const repo = makeRepo({ 'a.txt': 'a\n' })
   const remote = makeBareRemote(repo)
   const other = cloneRemote(remote)
@@ -226,11 +226,12 @@ test('commit and push with a rejected push keeps the commit and reports the reje
 
   assert.equal(res.ok, false)
   assert.match(res.error, /commit .*creado/i)
-  assert.match(res.error, /rechaz/i)
+  assert.match(res.error, /Pull/)
+  assert.equal(res.incoming, 1)
   // The panel needs to know the commit exists: it clears the message and offers a push-only retry.
   assert.match(res.pushFailed.hash, /^[0-9a-f]{7,}$/)
   assert.deepEqual(res.pushFailed.files, ['a.txt'])
-  assert.equal(res.pushFailed.branch.ahead, 1)
+  assert.deepEqual(res.pushFailed.branch, { name: 'main', upstream: 'origin/main', ahead: 1, behind: 1 })
   assert.equal(lastMessage(repo), 'feat: local')
   assert.deepEqual((await call(repo.dir, 'status')).files, [])
   assert.equal(cloneRemote(remote).git('log', '-1', '--format=%s').trim(), 'feat: remote')

@@ -8,7 +8,31 @@ import type { BranchStatus, RemoteResult } from './shared/protocol.ts'
 import { branchOf, readStatus } from './status.ts'
 
 /** PyCharm's fetch, without `-c credential.helper=` so the user's helper is used. */
-export const FETCH_ARGS = ['-c', 'log.showSignature=false', 'fetch', 'origin', '--recurse-submodules=no', '--progress', '--prune']
+export const fetchArgs = (remote: string) => ['-c', 'log.showSignature=false', 'fetch', remote, '--recurse-submodules=no', '--progress', '--prune']
+export const FETCH_ARGS = fetchArgs('origin')
+
+/** The remote the branch's upstream lives on (branch.<name>.remote), origin when unset. */
+async function upstreamRemote(cwd: string, branch: string | null, signal?: AbortSignal): Promise<string> {
+  if (!branch) return 'origin'
+  const res = await runGit(cwd, ['config', '--get', `branch.${branch}.remote`], signal)
+  return res.stdout.trim() || 'origin'
+}
+
+/**
+ * Push stopped before running: the fetch it does first found `incoming`
+ * remote commits the branch lacks. `branch` has ↑/↓ after that fetch.
+ */
+export class BehindRemoteError extends GitError {
+  constructor(readonly incoming: number, readonly branch: BranchStatus, remote: string) {
+    super(
+      `${branch.upstream} tiene ${incoming} commit${incoming === 1 ? '' : 's'} que no tienes: intégralos antes de subir (Pull si solo faltan esos, merge o rebase si la rama divergió). No se subió nada; el push nunca se fuerza.`,
+      formatGitCommand(fetchArgs(remote)),
+      '',
+      0
+    )
+    this.name = 'BehindRemoteError'
+  }
+}
 
 /** Branch name, upstream and ↑/↓ of the repository containing `cwd`. */
 export async function readBranch(cwd: string, signal?: AbortSignal): Promise<BranchStatus> {
@@ -24,9 +48,17 @@ export async function fetchHandler(_input: unknown, ctx: HandlerContext): Promis
 /**
  * `git push -u origin HEAD` when the branch has no upstream yet, plain
  * `git push` when it has one. Never forced: a rejection becomes a GitError.
+ * With an upstream it fetches first and stops with a BehindRemoteError when
+ * the remote has commits the branch lacks, instead of a bare rejection.
  */
 export async function pushBranch(cwd: string, signal?: AbortSignal): Promise<BranchStatus> {
-  const before = await readBranch(cwd, signal)
+  let before = await readBranch(cwd, signal)
+  if (before.upstream) {
+    const remote = await upstreamRemote(cwd, before.name, signal)
+    await git(cwd, fetchArgs(remote), signal)
+    before = await readBranch(cwd, signal)
+    if (before.behind > 0) throw new BehindRemoteError(before.behind, before, remote)
+  }
   const args = before.upstream ? ['push'] : ['push', '-u', 'origin', 'HEAD']
   const res = await runGit(cwd, args, signal)
   if (res.code !== 0) {

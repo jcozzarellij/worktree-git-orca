@@ -37,7 +37,14 @@ Run in Orca on a throwaway repo (commits and pushes are real). Items marked ⏳ 
 - [ ] Commit arrow: Commit and Push… and Amend; Amend prefills the message and relabels the button "Amend Commit", and turning it off restores the box.
 
 ## Remote (#9)
-- [ ] Fetch, Pull (ff), Pull on a diverged branch fails clearly; Amend prefills the last message; Commit and Push creates the upstream; a rejected push clears the box and offers Push.
+- [ ] Fetch, Pull (ff), Pull on a diverged branch fails clearly; Amend prefills the last message; Commit and Push creates the upstream; a push rejected for another reason clears the box and offers Push.
+
+## Pending commits section
+- [ ] COMMITS lists Por subir (newest first) after a local commit, and Por bajar after a Fetch that brings remote commits; ↑/↓ in its header match the panel header's.
+- [ ] A branch without upstream lists the commits on no remote branch under Por subir.
+- [ ] Clicking a commit lists its files (A/M/D/R colours, rename tooltip); clicking a file opens the diff viewer over the panel with line numbers; Esc and × close it; a binary file says so.
+- [ ] Push from the section, and Commit and Push, when the remote has unfetched commits: nothing is pushed, the section opens on Por bajar and the toast says to integrate them first. The section's Pull shows only when there is nothing to push (fast-forward).
+- [ ] The section folds, remembers it across panel reloads, and fits the narrowest sidebar.
 
 ## AI message and settings (#10, #11)
 - [ ] ✨ and Ctrl+Alt+G generate with the hint, show "Generando…", cancel on a second press; Ctrl+Z restores the hint.

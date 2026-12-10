@@ -28,6 +28,10 @@ _Avoid_: Staged, índice
 Plantilla de texto editable que se le da a la IA para generar el mensaje de commit a partir de la Selección de commit. Hay una global y, opcionalmente, una propia de cada repo que tiene prioridad.
 _Avoid_: Prompt, plantilla del commit
 
+**Commits pendientes**:
+Sección fija bajo las changelists con los commits **Por subir** (los que enviaría un push: los que el upstream no tiene o, sin upstream, los que no están en ninguna rama remota) y **Por bajar** (los del upstream que la rama aún no tiene, según el último fetch).
+_Avoid_: Outgoing/incoming en la interfaz, commits locales
+
 **Rollback**:
 Descartar los cambios locales de un archivo para devolverlo a su estado en el último commit; un archivo recién añadido vuelve a Unversioned Files sin borrarse del disco.
 _Avoid_: Revert (en git es otra cosa: crear un commit inverso), discard

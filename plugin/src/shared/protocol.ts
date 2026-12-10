@@ -35,6 +35,12 @@ export type Failure = {
   detail?: string
 }
 
+/** A push stopped because the remote has `incoming` commits the branch lacks (seen by the fetch it did first). */
+export type BehindRemote = { incoming: number }
+
+/** push failed that way; `branch` has ↑/↓ after the fetch. */
+export type PushBehindFailure = Failure & BehindRemote & { branch: BranchStatus }
+
 export type Result<T> = ({ ok: true } & T) | Failure
 
 /** A changed file as the panel shows it. */
@@ -117,13 +123,13 @@ export type CommitInput = { workspaceId?: string; message: string; amend?: boole
 export type CommitResult =
   | Result<{ hash: string; files: string[]; branch: BranchStatus }>
   /** Commit and Push: the commit was made but the push failed (retry with `push`). */
-  | (Failure & { pushFailed: { hash: string; files: string[]; branch: BranchStatus } })
+  | (Failure & { pushFailed: { hash: string; files: string[]; branch: BranchStatus } } & Partial<BehindRemote>)
 
 /** lastCommitMessage: the full message of HEAD, null before the first commit (Amend prefills it). */
 export type LastCommitMessageResult = Result<{ message: string | null }>
 
 /** fetch, pull and push: the branch with ↑/↓ after the operation. */
-export type RemoteResult = Result<{ branch: BranchStatus }>
+export type RemoteResult = Result<{ branch: BranchStatus }> | PushBehindFailure
 
 /**
  * generateMessage input. `hint` is what the message box held; `id` names the
@@ -187,3 +193,37 @@ export type FileActionResult = Result<{ paths: string[] }>
 export type OpenInEditorInput = WorkspaceInput & { paths?: string[]; path?: string }
 
 export type OpenInEditorResult = Result<{ opened: string[] }>
+
+// ── Pending commits (Por subir / Por bajar) ──
+
+/** A commit as the pending-commits section lists it. */
+export type CommitInfo = {
+  /** Full object name. */
+  hash: string
+  /** Abbreviated name, as git abbreviates it in this repository. */
+  short: string
+  subject: string
+  author: string
+  /** Author date, ISO 8601 (strict). */
+  date: string
+}
+
+/**
+ * pendingCommits: `outgoing` are the commits a push would send, newest first
+ * (`@{u}..HEAD`, or the commits on no remote branch when there is no
+ * upstream); `incoming` are the fetched remote ones the branch lacks
+ * (`HEAD..@{u}`). Each list stops at PENDING_LIMIT commits.
+ */
+export type PendingCommitsResult = Result<{ upstream: string | null; outgoing: CommitInfo[]; incoming: CommitInfo[] }>
+
+/** commitFiles / commitDiff: a commit by its full hash. */
+export type CommitFilesInput = WorkspaceInput & { hash: string }
+
+/** The files a commit changed against its first parent (its root: against the empty tree). */
+export type CommitFilesResult = Result<{ files: FileChange[] }>
+
+/** commitDiff: one file of a commit; `origPath` for a rename. */
+export type CommitDiffInput = WorkspaceInput & { hash: string; path: string; origPath?: string }
+
+/** The file's unified diff in that commit; empty when git shows none (e.g. mode change only). */
+export type CommitDiffResult = Result<{ patch: string; binary: boolean }>

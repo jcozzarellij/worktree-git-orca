@@ -93,7 +93,7 @@ test('push of a branch with upstream sends the new commits and ↑ goes back to 
   assert.equal(cloneRemote(remote).git('log', '-1', '--format=%s').trim(), 'feat: a')
 })
 
-test('a rejected push is reported and never forced', async () => {
+test('push fetches first and, when the remote has commits the branch lacks, pushes nothing and says how many', async () => {
   const { repo, remote } = repoBehindRemote()
   repo.write('local.txt', 'l\n')
   repo.commitAll('feat: local')
@@ -101,7 +101,26 @@ test('a rejected push is reported and never forced', async () => {
   const res = await call(repo.dir, 'push')
 
   assert.equal(res.ok, false)
-  assert.match(res.error, /rechaz/i)
-  assert.match(res.command, /push/)
+  assert.equal(res.incoming, 1)
+  assert.match(res.error, /Pull/)
+  assert.deepEqual(res.branch, { name: 'main', upstream: 'origin/main', ahead: 1, behind: 1 })
   assert.equal(cloneRemote(remote).git('log', '-1', '--format=%s').trim(), 'feat: remote')
+})
+
+test('push fetches the remote of the branch upstream, not always origin', async () => {
+  const repo = makeRepo()
+  const remote = makeBareRemote(repo)
+  repo.git('remote', 'rename', 'origin', 'gitlab')
+  const other = cloneRemote(remote)
+  other.write('remoto.txt', 'r\n')
+  other.commitAll('feat: remote')
+  other.git('push', '-q')
+  repo.write('local.txt', 'l\n')
+  repo.commitAll('feat: local')
+
+  const res = await call(repo.dir, 'push')
+
+  assert.equal(res.ok, false)
+  assert.equal(res.incoming, 1)
+  assert.equal(res.branch.upstream, 'gitlab/main')
 })
