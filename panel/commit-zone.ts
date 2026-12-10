@@ -23,6 +23,8 @@ export type CommitZoneDeps = PanelBridge & {
   activity: Activity
   /** Shows the branch a write returned right away, before the next status. */
   applyBranch: (branch: BranchStatus) => void
+  /** Opens the pending commits section on Por bajar: a push found remote commits the branch lacks. */
+  showIncoming: () => void
 }
 
 /** claude can take a while: the request may wait up to the bridge's maximum. */
@@ -173,6 +175,9 @@ export function commitZone(deps: CommitZoneDeps) {
         const files = res.files.length ? ` con ${plural(res.files.length, 'archivo')}` : ''
         const pushed = push ? ` y subido a ${res.branch.upstream ?? 'origin'}` : ''
         deps.toast(`Commit ${res.hash} ${what}${files}${pushed}.`, 'ok')
+      } else if ('pushFailed' in res && res.incoming) {
+        if (key === shown) deps.showIncoming()
+        deps.toast(res.error, 'err')
       } else if ('pushFailed' in res) {
         deps.toast(failureMessage(res), 'err', { label: 'Push', run: () => void retryPush(key) })
       } else {
@@ -196,6 +201,9 @@ export function commitZone(deps: CommitZoneDeps) {
       if (res.ok) {
         if (key === shown) deps.applyBranch(res.branch)
         deps.toast(`Push hecho a ${res.branch.upstream ?? 'origin'}.`, 'ok')
+      } else if ('incoming' in res) {
+        if (key === shown) { deps.applyBranch(res.branch); deps.showIncoming() }
+        deps.toast(res.error, 'err')
       } else {
         deps.toast(failureMessage(res), 'err', { label: 'Push', run: () => void retryPush(key) })
       }

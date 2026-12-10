@@ -6,7 +6,7 @@
 // after a successful commit.
 import { GitError, git, gitWithPaths, runGit } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
-import { pushBranch } from './remote.ts'
+import { BehindRemoteError, pushBranch } from './remote.ts'
 import type { CommitInput, CommitResult, LastCommitMessageResult } from './shared/protocol.ts'
 import { updateReconciled } from './selection.ts'
 import { branchOf } from './status.ts'
@@ -63,12 +63,15 @@ export async function commitHandler(input: Partial<CommitInput>, ctx: HandlerCon
       // The commit stays; say so, so nobody commits the same thing twice:
       // the panel clears the message and offers a push-only retry.
       if (!(err instanceof GitError)) throw err
+      const behind = err instanceof BehindRemoteError ? err : null
+      if (behind) branch = behind.branch
       return {
         ok: false,
         error: `Commit ${hash} creado, pero el push falló: ${err.message}`,
         command: err.command,
         detail: err.stderr,
-        pushFailed: { hash, files: paths.sort(), branch }
+        pushFailed: { hash, files: paths.sort(), branch },
+        ...(behind ? { incoming: behind.incoming } : {})
       }
     }
   }

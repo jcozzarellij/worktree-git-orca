@@ -4,9 +4,10 @@
 // the panel can show them as notices; anything else is a bug and is rethrown.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { GitError, repoTop } from './git.ts'
+import { BehindRemoteError } from './remote.ts'
 import { WorkspaceError, resolveWorkspace } from './workspace.ts'
 import { ChangelistError } from './shared/changelist-ops.ts'
-import type { Failure, WorkspaceInfo } from './shared/protocol.ts'
+import type { Failure, PushBehindFailure, WorkspaceInfo } from './shared/protocol.ts'
 
 export type HandlerContext = {
   orca: OrcaWorkerApi
@@ -19,7 +20,10 @@ export type HandlerContext = {
 
 export type Handler = (input: any, ctx: HandlerContext) => unknown | Promise<unknown>
 
-export function toFailure(err: unknown): Failure | null {
+export function toFailure(err: unknown): Failure | PushBehindFailure | null {
+  if (err instanceof BehindRemoteError) {
+    return { ok: false, error: err.message, command: err.command, incoming: err.incoming, branch: err.branch }
+  }
   if (err instanceof GitError) {
     return { ok: false, error: err.message, command: err.command, detail: err.stderr }
   }

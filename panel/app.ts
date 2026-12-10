@@ -18,6 +18,7 @@ import { fileActions } from './file-actions.ts'
 import { iconSpan, paintStaticIcons } from './icons.ts'
 import { toaster } from './toaster.ts'
 import { closeMenu, isMenuOpen } from './menu.ts'
+import { pendingSection } from './pending.ts'
 import { reportPresence } from './presence.ts'
 import { remoteSync } from './remote-sync.ts'
 import { settingsView } from './settings-view.ts'
@@ -201,6 +202,8 @@ const toast: PanelBridge['toast'] = (text, kind, action, key) => {
 const wsInput = (): { workspaceId?: string } => (state.workspaceId ? { workspaceId: state.workspaceId } : {})
 
 let rerun = false
+/** The next status also reads the pending commits again (Refresh button). */
+let forcePending = false
 async function refresh(): Promise<void> {
   // A refresh asked for mid-request (e.g. focus changed) runs again afterwards.
   if (state.inFlight) { rerun = true; return }
@@ -225,10 +228,13 @@ async function refresh(): Promise<void> {
       showNotice(null)
       // Each workspace keeps its own commit message draft.
       commits.showWorkspace(snap.workspace.id)
+      pending.update(snap, forcePending)
+      forcePending = false
       if (unchanged) return
     } else {
       // Do not leave another workspace's files on screen under the notice.
       state.snapshot = null
+      pending.update(null)
       showNotice(res.error, res.command)
     }
     renderHeader(state.snapshot)
@@ -300,13 +306,17 @@ function applyBranch(branch: BranchStatus): void {
   if (!state.snapshot) return
   state.snapshot.branch = branch
   renderHeader(state.snapshot)
+  pending.update(state.snapshot, true)
 }
 
 // ── Commit zone, Fetch/Pull, settings ──
 
 const busy = activity()
-const commits = commitZone({ ...bridge, snapshot: () => state.snapshot, writes, activity: busy, applyBranch })
-remoteSync({ ...bridge, writes, activity: busy, applyBranch, flashSync })
+const sync = remoteSync({ ...bridge, writes, activity: busy, applyBranch, flashSync })
+const pending = pendingSection({ ...bridge, activity: busy, applyBranch, pull: sync.pull })
+const commits = commitZone({
+  ...bridge, snapshot: () => state.snapshot, writes, activity: busy, applyBranch, showIncoming: pending.showIncoming
+})
 const settings = settingsView(bridge)
 els.gear.addEventListener('click', () => void settings.open())
 
@@ -501,7 +511,7 @@ function collapseAll(): void {
   render()
 }
 
-els.refresh.addEventListener('click', () => void refresh())
+els.refresh.addEventListener('click', () => { forcePending = true; void refresh() })
 els.expand.addEventListener('click', expandAll)
 els.collapse.addEventListener('click', collapseAll)
 els.group.addEventListener('click', () => {
