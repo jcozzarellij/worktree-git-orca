@@ -1,8 +1,8 @@
 // Pending commits section: a fixed, collapsible section under the changes tree
 // with the commits a push would send (Por subir) and the fetched remote ones
 // the branch lacks (Por bajar). A commit opens to its files; a file opens its
-// diff in that commit in a viewer over the panel (Orca's diff tab only shows
-// local changes). Push from here fetches first and stops when the remote has
+// diff in that commit in an Orca editor tab (openCommitDiff, drawn by the
+// plugin's .commitdiff editor; Orca's own diff tab only shows local changes). Push from here fetches first and stops when the remote has
 // commits the branch lacks, opening Por bajar and offering Pull con rebase.
 // Plain Pull is offered when it can fast-forward (nothing to push); with
 // commits on both sides, Pull con rebase.
@@ -11,14 +11,12 @@
 // Push, Fetch or Pull (applyBranch), and on Refresh. A late answer for another
 // workspace, or older than the last request, is dropped.
 import type {
-  BranchStatus, CommitDiffResult, CommitFilesResult, CommitInfo, FileChange, PendingCommitsResult, RemoteResult,
+  BranchStatus, CommitFilesResult, CommitInfo, FileChange, OpenCommitDiffResult, PendingCommitsResult, RemoteResult,
   StatusSnapshot
 } from '../src/shared/protocol.ts'
-import { patchLines } from '../src/shared/patch.ts'
 import { relativeDate } from '../src/shared/when.ts'
 import { failureMessage, failureText, plural, type PanelBridge } from './bridge.ts'
-import { showModal } from './dialog.ts'
-import { iconMarkup, iconSpan } from './icons.ts'
+import { iconSpan } from './icons.ts'
 import type { Activity } from './work.ts'
 
 export type PendingDeps = PanelBridge & {
@@ -286,48 +284,18 @@ export function pendingSection(deps: PendingDeps) {
   deps.activity.onChange(render)
   render()
 
-  // ── Diff viewer ──
+  // ── Diff ──
 
+  /** Opens the file's diff in that commit as an Orca editor tab. */
   async function showDiff(c: CommitInfo, f: FileChange): Promise<void> {
-    const dlg = el('dialog', 'cfg cdiff')
-    const top = el('div', 'cfg-h')
-    const title = el('span', 'cfg-t')
-    title.append(el('span', 'hash', c.short), document.createTextNode(' ' + f.path))
-    title.title = `${c.subject}\n${f.origPath ? `${f.origPath} → ` : ''}${f.path}`
-    const x = el('button', 'tb')
-    x.type = 'button'
-    x.setAttribute('aria-label', 'Cerrar')
-    x.innerHTML = iconMarkup('x', 14) // static markup
-    x.addEventListener('click', () => dlg.close())
-    top.append(title, x)
-    const view = el('div', 'cdiff-b')
-    view.append(el('div', 'pend-note', 'Leyendo diff…'))
-    dlg.append(top, view)
-    showModal(dlg)
-    let text: string | null = null
-    let res: CommitDiffResult | null = null
     try {
-      res = await deps.request<CommitDiffResult>('commitDiff', {
+      const res = await deps.request<OpenCommitDiffResult>('openCommitDiff', {
         ...deps.wsInput(), hash: c.hash, path: f.path, origPath: f.origPath
       })
+      if (!res.ok) deps.toast(failureMessage(res), 'err')
     } catch (err) {
-      text = failureText(err)
+      deps.toast(failureText(err), 'err')
     }
-    view.replaceChildren()
-    if (res && !res.ok) text = failureMessage(res)
-    else if (res?.ok && res.binary) text = 'Archivo binario: no hay diff de texto.'
-    else if (res?.ok && !res.patch) text = 'Sin diferencias de contenido (solo cambió el modo o el nombre).'
-    if (text !== null || !res?.ok) { view.append(el('div', 'pend-note', text ?? '')); return }
-    const table = el('div', 'cdiff-t')
-    for (const line of patchLines(res.patch)) {
-      const r = el('div', `dl ${line.kind}`)
-      r.append(el('span', 'ln', line.oldNo === null ? '' : String(line.oldNo)))
-      r.append(el('span', 'ln', line.newNo === null ? '' : String(line.newNo)))
-      const mark = line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '
-      r.append(el('span', 'tx', line.kind === 'hunk' || line.kind === 'note' ? line.text : mark + line.text))
-      table.append(r)
-    }
-    view.append(table)
   }
 
   return { update, showIncoming }

@@ -1,7 +1,10 @@
 // pendingCommits: the commits the branch would push (Por subir) and the ones
 // the remote has that it lacks (Por bajar), as the panel's section lists them.
 import { afterEach, assert, test } from 'orca/testing'
-import { cleanupTemps, cloneRemote, makeBareRemote, makeRepo, mountOn } from './helpers.ts'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DIFF_KEEP } from '../src/pending.ts'
+import { cleanupTemps, cloneRemote, makeBareRemote, makeRepo, makeWorktree, mountOn, mountWithWorkspaces } from './helpers.ts'
 
 afterEach(cleanupTemps)
 
@@ -106,29 +109,34 @@ test('commitFiles of the first commit lists every file it added', async () => {
   assert.deepEqual(res.files, [{ path: 'a.txt', status: 'A' }, { path: 'b/c.txt', status: 'A' }])
 })
 
-test('commitDiff returns one file\'s unified diff in that commit', async () => {
+/** The .commitdiff document openCommitDiff wrote for `path` in HEAD of `repo` (a main worktree). */
+async function diffDocument(repo: { dir: string; git: (...a: string[]) => string }, path: string): Promise<any> {
+  const { res, opened } = await openCommitDiff(repo.dir, { hash: repo.git('rev-parse', 'HEAD').trim(), path })
+  assert.equal(res.ok, true)
+  return JSON.parse(readFileSync(join(repo.dir, opened[0].path), 'utf8'))
+}
+
+test('the diff document holds only the file asked for', async () => {
   const repo = makeRepo({ 'a b.txt': 'uno\ndos\n', 'otro.txt': 'o\n' })
   repo.write('a b.txt', 'uno\nDOS\n')
   repo.write('otro.txt', 'p\n')
   repo.commitAll('fix: dos')
 
-  const res = await call(repo.dir, 'commitDiff', { hash: repo.git('rev-parse', 'HEAD').trim(), path: 'a b.txt' })
+  const doc = await diffDocument(repo, 'a b.txt')
 
-  assert.equal(res.ok, true)
-  assert.equal(res.binary, false)
-  assert.match(res.patch, /^@@ -1,2 \+1,2 @@\n uno\n-dos\n\+DOS\n$/m)
-  assert.ok(!res.patch.includes('otro'), 'only the file asked for')
+  assert.match(doc.patch, /^@@ -1,2 \+1,2 @@\n uno\n-dos\n\+DOS\n$/)
+  assert.ok(!doc.patch.includes('otro'), 'only the file asked for')
 })
 
-test('commitDiff of a binary file says so instead of a patch', async () => {
+test('the diff document of a binary file says so instead of a patch', async () => {
   const repo = makeRepo()
   repo.write('img.bin', 'a\0b\0c')
   repo.commitAll('feat: binario')
 
-  const res = await call(repo.dir, 'commitDiff', { hash: repo.git('rev-parse', 'HEAD').trim(), path: 'img.bin' })
+  const doc = await diffDocument(repo, 'img.bin')
 
-  assert.equal(res.ok, true)
-  assert.equal(res.binary, true)
+  assert.equal(doc.binary, true)
+  assert.equal(doc.patch, '')
 })
 
 test('commitFiles of an unknown commit is a readable failure', async () => {
@@ -138,4 +146,74 @@ test('commitFiles of an unknown commit is a readable failure', async () => {
 
   assert.equal(res.ok, false)
   assert.ok(res.error)
+})
+
+// ── openCommitDiff: the diff in an Orca editor tab (custom editor for .commitdiff) ──
+
+/** Runs openCommitDiff on `dir` (workspace `id`) with editor.open answered; returns the result and the calls. */
+async function openCommitDiff(dir: string, input: Record<string, unknown>, kind: 'worktree' | 'folder' = 'worktree') {
+  const { worker, host } = await mountWithWorkspaces([{ id: 'wt-1', path: dir, kind }], 'wt-1')
+  try {
+    host.respond('editor.open', { opened: true })
+    const res: any = await worker.request('openCommitDiff', input as any)
+    assert.deepEqual(worker.refusals, [])
+    return { res, opened: host.callsOf('editor.open') as any[] }
+  } finally {
+    await worker.deactivate()
+  }
+}
+
+test('openCommitDiff writes the diff under .git/orca-diffs and opens it in an Orca tab', async () => {
+  const repo = makeRepo({ 'src/a b.txt': 'uno\ndos\n' })
+  repo.write('src/a b.txt', 'uno\nDOS\n')
+  repo.commitAll('fix: dos')
+  const hash = repo.git('rev-parse', 'HEAD').trim()
+  const short = repo.git('rev-parse', '--short', 'HEAD').trim()
+
+  const { res, opened } = await openCommitDiff(repo.dir, { hash, path: 'src/a b.txt' })
+
+  assert.equal(res.ok, true)
+  const rel = `.git/orca-diffs/src/${short} a b.txt.commitdiff`
+  assert.deepEqual(opened, [{ workspaceId: 'wt-1', path: rel }])
+  const doc = JSON.parse(readFileSync(join(repo.dir, rel), 'utf8'))
+  assert.equal(doc.hash, hash)
+  assert.equal(doc.short, short)
+  assert.equal(doc.subject, 'fix: dos')
+  assert.equal(doc.path, 'src/a b.txt')
+  assert.equal(doc.binary, false)
+  assert.match(doc.patch, /^@@ -1,2 \+1,2 @@\n uno\n-dos\n\+DOS\n$/)
+  assert.equal(repo.git('status', '--porcelain'), '', 'nothing new for git')
+})
+
+test('in a linked worktree the diff goes to an excluded .orca-diffs folder, unseen by git', async () => {
+  const repo = makeRepo({ 'a.txt': 'a\n' })
+  const wt = makeWorktree(repo)
+  wt.write('a.txt', 'b\n')
+  wt.commitAll('fix: b')
+  const hash = wt.git('rev-parse', 'HEAD').trim()
+  const short = wt.git('rev-parse', '--short', 'HEAD').trim()
+
+  const { res, opened } = await openCommitDiff(wt.dir, { hash, path: 'a.txt' })
+
+  assert.equal(res.ok, true)
+  assert.deepEqual(opened.map((c) => c.path), [`.orca-diffs/${short} a.txt.commitdiff`])
+  assert.ok(existsSync(join(wt.dir, '.orca-diffs', `${short} a.txt.commitdiff`)))
+  assert.equal(wt.git('status', '--porcelain'), '', 'the folder is excluded')
+  assert.equal(repo.git('status', '--porcelain'), '', 'the main worktree is untouched')
+})
+
+test('openCommitDiff keeps only the latest diffs it wrote', async () => {
+  const files: Record<string, string> = {}
+  for (let i = 0; i < DIFF_KEEP + 2; i++) files[`f${String(i).padStart(2, '0')}.txt`] = 'x\n'
+  const repo = makeRepo(files)
+  const hash = repo.git('rev-parse', 'HEAD').trim()
+
+  for (const path of Object.keys(files)) {
+    const { res } = await openCommitDiff(repo.dir, { hash, path })
+    assert.equal(res.ok, true)
+  }
+
+  const left = readdirSync(join(repo.dir, '.git', 'orca-diffs'))
+  assert.equal(left.length, DIFF_KEEP)
+  assert.ok(left.some((n) => n.endsWith(`f${String(DIFF_KEEP + 1).padStart(2, '0')}.txt.commitdiff`)), 'the newest stays')
 })

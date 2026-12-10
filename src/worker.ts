@@ -3,7 +3,7 @@ import { changelistHandlers } from './changelist-handlers.ts'
 import { commitHandler, lastCommitMessageHandler } from './commit.ts'
 import { openDiffHandler, openDifftoolHandler } from './diff.ts'
 import { openInEditorHandler } from './editor.ts'
-import { commitDiffHandler, commitFilesHandler, pendingCommitsHandler } from './pending.ts'
+import { commitFilesHandler, openCommitDiffHandler, pendingCommitsHandler } from './pending.ts'
 import { fileActionHandlers } from './file-actions.ts'
 import { cancelGenerateHandler, generateMessageHandler } from './generate.ts'
 import { registerHandlers } from './handlers.ts'
@@ -28,7 +28,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     push: pushHandler,
     pendingCommits: pendingCommitsHandler,
     commitFiles: commitFilesHandler,
-    commitDiff: commitDiffHandler,
+    openCommitDiff: openCommitDiffHandler,
     generateMessage: generateMessageHandler,
     cancelGenerate: cancelGenerateHandler,
     openDifftool: openDifftoolHandler,
