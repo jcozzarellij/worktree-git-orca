@@ -23,8 +23,9 @@ export type PanelBridge = {
 }
 
 export async function request<T>(name: string, input: RequestInput = {}, options?: { timeoutMs?: number }): Promise<T> {
-  // Undefined fields are dropped on the way, as JSON does.
-  return (await orca.plugin.request(name, input as JsonValue, options)) as T
+  // Orca refuses an undefined field (invalid_params: "Invalid input"), so drop them here, as JSON would.
+  const fields = Object.entries(input).filter(([, v]) => v !== undefined)
+  return (await orca.plugin.request(name, Object.fromEntries(fields) as JsonValue, options)) as T
 }
 
 /** A request that failed in the bridge (timeout, worker crashed), as a toast or notice says it. */
