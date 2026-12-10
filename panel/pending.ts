@@ -3,8 +3,9 @@
 // the branch lacks (Por bajar). A commit opens to its files; a file opens its
 // diff in that commit in a viewer over the panel (Orca's diff tab only shows
 // local changes). Push from here fetches first and stops when the remote has
-// commits the branch lacks, opening Por bajar. Pull is offered only when it
-// can fast-forward (nothing to push); a diverged branch needs merge or rebase.
+// commits the branch lacks, opening Por bajar and offering Pull con rebase.
+// Plain Pull is offered when it can fast-forward (nothing to push); with
+// commits on both sides, Pull con rebase.
 //
 // The lists are read again when the branch's ↑/↓ change, after a Commit,
 // Push, Fetch or Pull (applyBranch), and on Refresh. A late answer for another
@@ -23,8 +24,10 @@ import type { Activity } from './work.ts'
 export type PendingDeps = PanelBridge & {
   activity: Activity
   applyBranch: (branch: BranchStatus) => void
-  /** Pull from the toolbar's Pull (fast-forward only). */
+  /** The toolbar's Pull (fast-forward only). */
   pull: () => Promise<void>
+  /** Pull con rebase: the local commits on top of the remote ones, for a diverged branch. */
+  pullRebase: () => Promise<void>
 }
 
 const OPEN_KEY = 'changes.pending.v1'
@@ -155,7 +158,7 @@ export function pendingSection(deps: PendingDeps) {
         deps.toast(`Push hecho a ${res.branch.upstream ?? 'origin'}.`, 'ok')
       } else if ('incoming' in res) {
         if (here) { deps.applyBranch(res.branch); showIncoming() }
-        deps.toast(res.error, 'err')
+        deps.toast(res.error, 'err', { label: 'Pull con rebase', run: () => void deps.pullRebase() })
       } else {
         deps.toast(failureMessage(res), 'err', { label: 'Push', run: () => void push() })
       }
@@ -243,11 +246,15 @@ export function pendingSection(deps: PendingDeps) {
       head.append(el('span', 'pend-c' + (n.in ? ' hot' : ''), `↓${n.in}`))
     }
     head.append(el('span', 'grow'))
-    // Pull only fast-forwards: offered while there is nothing local to push.
-    if (n?.in && !n.out) {
-      const pull = el('button', 'btn sm ghost', 'Pull')
-      pull.title = 'Pull (--ff-only)'
-      pull.addEventListener('click', (e) => { e.stopPropagation(); void deps.pull() })
+    // Plain Pull only fast-forwards: with commits on both sides it is Pull con rebase.
+    if (n?.in) {
+      const diverged = n.out > 0
+      const pull = el('button', 'btn sm ghost', diverged ? 'Rebase' : 'Pull')
+      pull.title = diverged
+        ? 'Pull con rebase: trae los commits del remoto y pone los tuyos encima (sin merge; los cambios sin commit se guardan y se reponen)'
+        : 'Pull (--ff-only)'
+      pull.disabled = deps.activity.remoteBusy() || deps.activity.committing() !== null
+      pull.addEventListener('click', (e) => { e.stopPropagation(); void (diverged ? deps.pullRebase() : deps.pull()) })
       head.append(pull)
     }
     if (n?.out && onBranch) {

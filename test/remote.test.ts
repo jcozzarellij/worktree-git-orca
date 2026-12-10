@@ -60,6 +60,7 @@ test('pull on a diverged branch fails with a clear notice and merges nothing', a
 
   assert.equal(res.ok, false)
   assert.match(res.error, /divergi/i)
+  assert.equal(res.diverged, true, 'the panel offers Pull con rebase')
   assert.match(res.command, /pull --ff-only/)
   assert.equal(repo.git('rev-parse', 'HEAD'), head)
   assert.equal(repo.git('status', '--porcelain'), '')
@@ -123,4 +124,61 @@ test('push fetches the remote of the branch upstream, not always origin', async 
   assert.equal(res.ok, false)
   assert.equal(res.incoming, 1)
   assert.equal(res.branch.upstream, 'gitlab/main')
+})
+
+/** `repo` with one local commit and origin with one it lacks: a diverged branch. */
+function divergedRepo() {
+  const made = repoBehindRemote()
+  made.repo.write('local.txt', 'l\n')
+  made.repo.commitAll('feat: local')
+  return made
+}
+
+test('pull with rebase replays the local commits on top of the remote ones', async () => {
+  const { repo } = divergedRepo()
+
+  const res = await call(repo.dir, 'pull', { rebase: true })
+
+  assert.equal(res.ok, true)
+  assert.deepEqual(res.branch, { name: 'main', upstream: 'origin/main', ahead: 1, behind: 0 })
+  assert.equal(repo.git('log', '--format=%s', '-3').trim(), 'feat: local\nfeat: remote\ninitial')
+  assert.equal(repo.git('log', '--merges', '--format=%h').trim(), '', 'no merge commit')
+})
+
+test('pull with rebase keeps uncommitted changes to versioned files', async () => {
+  const { repo } = divergedRepo()
+  // local.txt is only in the local commit: the remote one cannot clash with it.
+  repo.write('local.txt', 'cambio sin commit\n')
+  repo.write('staged.txt', 's\n')
+  repo.git('add', 'staged.txt')
+
+  const res = await call(repo.dir, 'pull', { rebase: true })
+
+  assert.equal(res.ok, true)
+  assert.equal(res.branch.behind, 0)
+  assert.equal(repo.git('status', '--porcelain'), ' M local.txt\nA  staged.txt\n', 'changes back, staged ones still staged')
+  assert.equal(repo.git('stash', 'list'), '')
+})
+
+test('pull with rebase that hits a conflict leaves the branch and the files as they were', async () => {
+  const repo = makeRepo({ 'a.txt': 'base\n', 'b.txt': 'b\n' })
+  const remote = makeBareRemote(repo)
+  const other = cloneRemote(remote)
+  other.write('a.txt', 'remoto\n')
+  other.commitAll('feat: remote')
+  other.git('push', '-q')
+  repo.write('a.txt', 'local\n')
+  repo.commitAll('feat: local')
+  repo.write('b.txt', 'sin commit\n')
+  repo.git('add', 'b.txt')
+  const head = repo.git('rev-parse', 'HEAD')
+
+  const res = await call(repo.dir, 'pull', { rebase: true })
+
+  assert.equal(res.ok, false)
+  assert.match(res.error, /conflict/i)
+  assert.equal(repo.git('rev-parse', 'HEAD'), head)
+  assert.equal(repo.git('status', '--porcelain'), 'M  b.txt\n', 'the staged change is back, still staged')
+  assert.equal(repo.git('stash', 'list'), '')
+  assert.equal(repo.git('show', 'HEAD:a.txt'), 'local\n')
 })

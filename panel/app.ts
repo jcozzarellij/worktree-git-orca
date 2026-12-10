@@ -313,9 +313,9 @@ function applyBranch(branch: BranchStatus): void {
 
 const busy = activity()
 const sync = remoteSync({ ...bridge, writes, activity: busy, applyBranch, flashSync })
-const pending = pendingSection({ ...bridge, activity: busy, applyBranch, pull: sync.pull })
+const pending = pendingSection({ ...bridge, activity: busy, applyBranch, pull: sync.pull, pullRebase: sync.pullRebase })
 const commits = commitZone({
-  ...bridge, snapshot: () => state.snapshot, writes, activity: busy, applyBranch, showIncoming: pending.showIncoming
+  ...bridge, snapshot: () => state.snapshot, writes, activity: busy, applyBranch, pullRebase: sync.pullRebase, showIncoming: pending.showIncoming
 })
 const settings = settingsView(bridge)
 els.gear.addEventListener('click', () => void settings.open())

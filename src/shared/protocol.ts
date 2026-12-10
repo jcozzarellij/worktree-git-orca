@@ -128,8 +128,11 @@ export type CommitResult =
 /** lastCommitMessage: the full message of HEAD, null before the first commit (Amend prefills it). */
 export type LastCommitMessageResult = Result<{ message: string | null }>
 
+/** pull input: `rebase` replays the local commits on the remote ones (a diverged branch); otherwise fast-forward only. */
+export type PullInput = WorkspaceInput & { rebase?: boolean }
+
 /** fetch, pull and push: the branch with ↑/↓ after the operation. */
-export type RemoteResult = Result<{ branch: BranchStatus }> | PushBehindFailure
+export type RemoteResult = Result<{ branch: BranchStatus }> | PushBehindFailure | (Failure & { diverged: true })
 
 /**
  * generateMessage input. `hint` is what the message box held; `id` names the

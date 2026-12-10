@@ -23,6 +23,8 @@ export type CommitZoneDeps = PanelBridge & {
   activity: Activity
   /** Shows the branch a write returned right away, before the next status. */
   applyBranch: (branch: BranchStatus) => void
+  /** Pull con rebase, offered when a push found remote commits the branch lacks. */
+  pullRebase: () => Promise<void>
   /** Opens the pending commits section on Por bajar: a push found remote commits the branch lacks. */
   showIncoming: () => void
 }
@@ -177,7 +179,7 @@ export function commitZone(deps: CommitZoneDeps) {
         deps.toast(`Commit ${res.hash} ${what}${files}${pushed}.`, 'ok')
       } else if ('pushFailed' in res && res.incoming) {
         if (key === shown) deps.showIncoming()
-        deps.toast(res.error, 'err')
+        deps.toast(res.error, 'err', { label: 'Pull con rebase', run: () => void deps.pullRebase() })
       } else if ('pushFailed' in res) {
         deps.toast(failureMessage(res), 'err', { label: 'Push', run: () => void retryPush(key) })
       } else {
@@ -203,7 +205,7 @@ export function commitZone(deps: CommitZoneDeps) {
         deps.toast(`Push hecho a ${res.branch.upstream ?? 'origin'}.`, 'ok')
       } else if ('incoming' in res) {
         if (key === shown) { deps.applyBranch(res.branch); deps.showIncoming() }
-        deps.toast(res.error, 'err')
+        deps.toast(res.error, 'err', { label: 'Pull con rebase', run: () => void deps.pullRebase() })
       } else {
         deps.toast(failureMessage(res), 'err', { label: 'Push', run: () => void retryPush(key) })
       }
