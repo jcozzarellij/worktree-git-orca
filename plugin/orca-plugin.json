@@ -15,6 +15,9 @@
     ],
     "commands": [
       { "id": "changes-panel.toggle", "title": "Changes: show or hide panel", "replaces": "sidebar.sourceControl.toggle" }
+    ],
+    "customEditors": [
+      { "id": "commit-diff", "title": "Commit diff", "extensions": [".commitdiff"], "entry": "editor/commit-diff.html", "frame": "isolated" }
     ]
   },
   "capabilities": [

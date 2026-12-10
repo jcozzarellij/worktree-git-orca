@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<style>
+/* Commit diff editor (editor/commit-diff.ts): one file's diff in a commit,
+   drawn like the inline diff of Orca's file editor (Monaco): its font, plain
+   text on tinted rows, line numbers in the gutter and a separator between
+   hunks. Orca injects the --orca-* tokens and the light/dark class on <html>;
+   never declare --orca-* here. The --font-* variables come from
+   editor.readTypography. */
+:root {
+  /* Monaco's diffEditor.insertedLineBackground / removedLineBackground. */
+  --ins: rgba(155, 185, 85, .2); --del: rgba(255, 0, 0, .2);
+  --ins-mark: #9bb955; --del-mark: #f14c4c;
+  --fg: var(--orca-foreground, #d4d4d4); --muted: var(--orca-muted-foreground, #858585);
+  --line: var(--orca-border, #2d2d2d);
+  --font: var(--font-family, var(--orca-font-mono, Consolas, monospace));
+  --size: var(--font-size, 13px); --lh: var(--line-height, 19px);
+}
+html.light { --ins-mark: #587c0c; --del-mark: #ad0707; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--orca-background, #1e1e1e); color: var(--fg); display: flex; flex-direction: column; overflow: hidden;
+  font: 12px/1.4 var(--orca-font-sans, system-ui, sans-serif); }
+.hd { flex: none; height: 26px; padding: 0 12px 0 14px; display: flex; align-items: center; gap: 8px; min-width: 0;
+  color: var(--muted); border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); white-space: nowrap; }
+.hd .hash { font-family: var(--font); flex: none; }
+.hd .subj { color: var(--fg); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hd .meta { flex: none; margin-left: auto; padding-left: 12px; }
+.body { flex: 1; min-height: 0; overflow: auto; padding: 4px 0 12px;
+  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 25%, transparent) transparent; }
+.note { padding: 14px; color: var(--muted); }
+.note.err { color: var(--orca-destructive, #f14c4c); }
+.t-diff { display: table; min-width: 100%; font-family: var(--font); font-size: var(--size); line-height: var(--lh);
+  font-weight: var(--font-weight, normal); font-variant-ligatures: var(--ligatures, none); }
+.dl { display: table-row; }
+.dl > span { display: table-cell; white-space: pre; }
+.dl .ln { width: 1%; min-width: 3.5ch; padding: 0 0 0 12px; text-align: right; color: var(--muted); user-select: none; }
+.dl .mk { width: 1%; padding: 0 10px 0 14px; user-select: none; }
+.dl .tx { padding-right: 24px; }
+.dl.add { background: var(--ins); } .dl.add .mk { color: var(--ins-mark); }
+.dl.del { background: var(--del); } .dl.del .mk { color: var(--del-mark); }
+/* Between hunks: Monaco's band for hidden unchanged lines. */
+.dl.hunk > span { color: var(--muted); background: color-mix(in srgb, var(--fg) 5%, transparent); font-size: .9em; }
+.dl.hunk:not(:first-child) > span { border-top: 4px solid var(--orca-background, #1e1e1e); }
+.dl.note .tx { color: var(--muted); font-style: italic; }
+</style>
+</head>
+<body>
+  <div class="hd" id="hd"></div>
+  <div class="body" id="body"><div class="note">Cargando diff…</div></div>
+  <script type="module" src="./commit-diff.ts"></script>
+</body>
+</html>

@@ -219,14 +219,24 @@ export type CommitInfo = {
  */
 export type PendingCommitsResult = Result<{ upstream: string | null; outgoing: CommitInfo[]; incoming: CommitInfo[] }>
 
-/** commitFiles / commitDiff: a commit by its full hash. */
+/** commitFiles: a commit by its full hash. */
 export type CommitFilesInput = WorkspaceInput & { hash: string }
 
 /** The files a commit changed against its first parent (its root: against the empty tree). */
 export type CommitFilesResult = Result<{ files: FileChange[] }>
 
-/** commitDiff: one file of a commit; `origPath` for a rename. */
+/** openCommitDiff: one file of a commit; `origPath` for a rename. */
 export type CommitDiffInput = WorkspaceInput & { hash: string; path: string; origPath?: string }
 
-/** The file's unified diff in that commit; empty when git shows none (e.g. mode change only). */
-export type CommitDiffResult = Result<{ patch: string; binary: boolean }>
+/** openCommitDiff: the diff opened in an Orca editor tab (the plugin's .commitdiff editor). */
+export type OpenCommitDiffResult = Result<{}>
+
+/** What a .commitdiff file holds (JSON): one file's diff in a commit, as the custom editor draws it. */
+export type CommitDiffDocument = CommitInfo & {
+  version: 1
+  path: string
+  origPath?: string
+  /** Hunks only, from the first @@; empty for a binary file or a mode/name-only change. */
+  patch: string
+  binary: boolean
+}

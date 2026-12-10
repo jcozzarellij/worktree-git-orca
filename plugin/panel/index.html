@@ -126,20 +126,6 @@ svg { display: block; flex: none; }
 .pend-note { padding: 6px 12px 8px 28px; color: var(--muted); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pend-note.err { color: var(--orca-destructive, #e5534b); }
 
-/* Commit diff viewer: the ⚙ view's full-panel modal, with a unified diff. */
-.cdiff .cfg-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.cdiff-b { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
-.cdiff-t { display: table; min-width: 100%; font: 11.5px/1.5 var(--orca-font-mono, monospace); }
-.dl { display: table-row; }
-.dl > span { display: table-cell; white-space: pre; padding: 0 8px; }
-.dl .ln { width: 1%; text-align: right; color: var(--muted); user-select: none; padding: 0 4px; opacity: .8; }
-.dl .tx { padding-left: 6px; }
-.dl.add { background: color-mix(in srgb, var(--st-add) 14%, transparent); }
-.dl.del { background: color-mix(in srgb, var(--st-del) 14%, transparent); }
-.dl.add .tx { color: var(--st-add); } .dl.del .tx { color: var(--st-del); }
-.dl.hunk { color: var(--orca-primary, #86a8f5); background: color-mix(in srgb, var(--orca-primary, #86a8f5) 8%, transparent); }
-.dl.note .tx { color: var(--muted); font-style: italic; }
-
 /* Menus (panel/menu.ts): Orca's context menu. */
 .menu { position: fixed; z-index: 50; min-width: min(210px, calc(100vw - 8px)); max-width: calc(100vw - 8px);
   background: var(--orca-popover, #232323); color: var(--orca-popover-foreground, #e8e8e8);

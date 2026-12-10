@@ -1,13 +1,17 @@
 // Pending commits (Por subir / Por bajar): the commits a push would send and
 // the fetched remote ones the branch lacks, one commit's files, and one file's
-// diff in a commit. The panel's section shows them; Orca's own diff tab only
-// shows local changes, so a commit's diff comes back as text.
+// diff in a commit. The panel's section lists them. Orca's own diff tab only
+// shows local changes, so openCommitDiff writes a commit's diff to a
+// .commitdiff file in the workspace and opens it in an editor tab, where the
+// plugin's custom editor (editor/commit-diff.ts) draws it.
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, isAbsolute, join, posix } from 'node:path'
 import { git, runGit } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
 import { readBranch } from './remote.ts'
 import type {
-  CommitDiffInput, CommitDiffResult, CommitFilesInput, CommitFilesResult, CommitInfo, FileChange, FileStatus,
-  PendingCommitsResult
+  CommitDiffDocument, CommitDiffInput, CommitFilesInput, CommitFilesResult, CommitInfo, FileChange,
+  FileStatus, OpenCommitDiffResult, PendingCommitsResult
 } from './shared/protocol.ts'
 import { EMPTY_TREE } from './status.ts'
 
@@ -95,18 +99,111 @@ export async function commitFilesHandler(input: Partial<CommitFilesInput>, ctx: 
   return { ok: true, files: parseNameStatusZ(out) }
 }
 
-export async function commitDiffHandler(input: Partial<CommitDiffInput>, ctx: HandlerContext): Promise<CommitDiffResult> {
-  const hash = hashOf(input)
-  if (!hash) return { ok: false, error: 'Falta el commit.' }
-  if (typeof input.path !== 'string' || !input.path) return { ok: false, error: 'Falta la ruta del archivo.' }
-  const top = await ctx.repoTop()
-  const base = await baseOf(top, hash, ctx.signal)
-  const paths = [...(typeof input.origPath === 'string' && input.origPath ? [input.origPath] : []), input.path]
-  const range = ['-M', '--no-ext-diff', '--no-color', base, hash, '--', ...paths]
-  const numstat = await git(top, ['--literal-pathspecs', 'diff', '--numstat', ...range], ctx.signal)
-  if (/^-\t-\t/m.test(numstat)) return { ok: true, patch: '', binary: true }
-  const out = await git(top, ['--literal-pathspecs', 'diff', ...range], ctx.signal)
+/** One file's diff in a commit against its first parent: the hunks only, or `binary`. */
+async function diffOf(top: string, hash: string, path: string, origPath: string | undefined, signal?: AbortSignal) {
+  const base = await baseOf(top, hash, signal)
+  const range = ['-M', '--no-ext-diff', '--no-color', base, hash, '--', ...(origPath ? [origPath] : []), path]
+  const numstat = await git(top, ['--literal-pathspecs', 'diff', '--numstat', ...range], signal)
+  if (/^-\t-\t/m.test(numstat)) return { patch: '', binary: true }
+  const out = await git(top, ['--literal-pathspecs', 'diff', ...range], signal)
   // The hunks only: the file headers repeat what the viewer's title says.
   const at = out.search(/^@@/m)
-  return { ok: true, patch: at < 0 ? '' : out.slice(at), binary: false }
+  return { patch: at < 0 ? '' : out.slice(at), binary: false }
+}
+
+/** The commit and file a diff request names, or the failure to answer with. */
+function diffInput(input: Partial<CommitDiffInput>): { hash: string; path: string; origPath?: string } | { error: string } {
+  const hash = hashOf(input)
+  if (!hash) return { error: 'Falta el commit.' }
+  if (typeof input.path !== 'string' || !input.path) return { error: 'Falta la ruta del archivo.' }
+  return { hash, path: input.path, ...(typeof input.origPath === 'string' && input.origPath ? { origPath: input.origPath } : {}) }
+}
+
+/** How many diff files openCommitDiff keeps; older ones are deleted. */
+export const DIFF_KEEP = 20
+export const DIFF_SUFFIX = '.commitdiff'
+
+/**
+ * Folder of the diff files, relative to the workspace root: `.git/orca-diffs`
+ * when the workspace root holds the repository's .git folder (hidden from git
+ * and from Orca's explorer), else `.orca-diffs`, added to the repository's
+ * info/exclude so it never shows as unversioned.
+ */
+async function diffFolder(root: string, top: string, signal?: AbortSignal): Promise<string> {
+  const dotGit = join(root, '.git')
+  if (existsSync(dotGit) && statSync(dotGit).isDirectory()) return '.git/orca-diffs'
+  const common = (await git(top, ['rev-parse', '--git-common-dir'], signal)).trim()
+  const exclude = join(isAbsolute(common) ? common : join(top, common), 'info', 'exclude')
+  const current = existsSync(exclude) ? readFileSync(exclude, 'utf8') : ''
+  if (!current.split(/\r?\n/).includes('.orca-diffs/')) {
+    mkdirSync(dirname(exclude), { recursive: true })
+    appendFileSync(exclude, `${current && !current.endsWith('\n') ? '\n' : ''}# changes-panel: commit diffs opened in Orca\n.orca-diffs/\n`)
+  }
+  return '.orca-diffs'
+}
+
+/** Deletes all but the `keep` newest diff files under `dir` (and the folders left empty). */
+function pruneDiffs(dir: string, keep: number): void {
+  const files: { path: string; at: number }[] = []
+  const walk = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name)
+      if (e.isDirectory()) walk(p)
+      else if (e.name.endsWith(DIFF_SUFFIX)) files.push({ path: p, at: statSync(p).mtimeMs })
+    }
+  }
+  walk(dir)
+  files.sort((a, b) => b.at - a.at)
+  for (const f of files.slice(keep)) rmSync(f.path, { force: true })
+  const sweep = (d: string): boolean => {
+    let empty = true
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      if (e.isDirectory() && sweep(join(d, e.name))) rmSync(join(d, e.name), { recursive: true, force: true })
+      else empty = false
+    }
+    return empty
+  }
+  sweep(dir)
+}
+
+/** Real absolute form of a folder, so short (8.3) names and links compare equal. */
+function real(dir: string): string {
+  try {
+    return realpathSync.native(dir)
+  } catch {
+    return dir
+  }
+}
+
+/**
+ * Opens one file's diff in a commit as an Orca editor tab: writes it as a
+ * .commitdiff document (CommitDiffDocument, JSON) and opens that file, which
+ * the plugin's custom editor draws like Orca's own diff.
+ */
+export async function openCommitDiffHandler(input: Partial<CommitDiffInput>, ctx: HandlerContext): Promise<OpenCommitDiffResult> {
+  const req = diffInput(input)
+  if ('error' in req) return { ok: false, error: req.error }
+  const top = await ctx.repoTop()
+  const workspace = await ctx.workspace()
+  const [info] = parseLog(await git(top, ['log', '-1', '-z', `--format=${LOG_FORMAT}`, req.hash, '--'], ctx.signal))
+  if (!info) return { ok: false, error: `No existe el commit ${req.hash}.` }
+  const diff = await diffOf(top, req.hash, req.path, req.origPath, ctx.signal)
+  const doc: CommitDiffDocument = {
+    version: 1, hash: info.hash, short: info.short, subject: info.subject, author: info.author, date: info.date,
+    path: req.path, ...(req.origPath ? { origPath: req.origPath } : {}), ...diff
+  }
+  const root = real(workspace.path)
+  const folder = await diffFolder(root, top, ctx.signal)
+  const slash = req.path.lastIndexOf('/')
+  const rel = posix.join(folder, req.path.slice(0, slash + 1), `${info.short} ${req.path.slice(slash + 1)}${DIFF_SUFFIX}`)
+  const file = join(root, ...rel.split('/'))
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, JSON.stringify(doc, null, 1))
+  pruneDiffs(join(root, ...folder.split('/')), DIFF_KEEP)
+  try {
+    await ctx.orca.host.call('editor.open', { workspaceId: workspace.id, path: rel }, { signal: ctx.signal })
+  } catch (err: any) {
+    return { ok: false, error: `Orca no pudo abrir el diff: ${err?.message ?? err}` }
+  }
+  return { ok: true }
 }

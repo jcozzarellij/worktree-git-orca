@@ -42,7 +42,7 @@ Run in Orca on a throwaway repo (commits and pushes are real). Items marked ⏳ 
 ## Pending commits section
 - [ ] COMMITS lists Por subir (newest first) after a local commit, and Por bajar after a Fetch that brings remote commits; ↑/↓ in its header match the panel header's.
 - [ ] A branch without upstream lists the commits on no remote branch under Por subir.
-- [ ] Clicking a commit lists its files (A/M/D/R colours, rename tooltip); clicking a file opens the diff viewer over the panel with line numbers; Esc and × close it; a binary file says so.
+- [ ] Clicking a commit lists its files (A/M/D/R colours, rename tooltip); clicking a file opens its diff in an Orca editor tab ("Commit diff") with both line numbers, like Orca's own diff; a binary file says so. The file lives in `.git/orca-diffs/` (or an excluded `.orca-diffs/` in a linked worktree) and git status stays clean.
 - [ ] Push from the section, and Commit and Push, when the remote has unfetched commits: nothing is pushed, the section opens on Por bajar and the toast offers Pull con rebase. The section shows Pull when there is nothing to push and Rebase when there are commits on both sides.
 - [ ] Pull con rebase (section's Rebase, or the toast after a diverged Pull or a blocked push) puts the local commits on top with no merge commit, keeps uncommitted and staged changes as they were, and on a conflict leaves the branch and files untouched with a clear toast; then Push goes through.
 - [ ] The section folds, remembers it across panel reloads, and fits the narrowest sidebar.
