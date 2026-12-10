@@ -8,7 +8,8 @@
     "check:spawn": "node scripts/check-spawn.mjs",
     "test": "orca plugin test plugin",
     "validate": "orca plugin validate plugin",
-    "check": "npm run check:spawn && npm run typecheck && npm run validate && npm test"
+    "check": "npm run check:spawn && npm run typecheck && npm run validate && npm test",
+    "release": "node scripts/release.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
