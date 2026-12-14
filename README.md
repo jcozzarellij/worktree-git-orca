@@ -9,6 +9,7 @@ Plugin para [Orca](https://github.com/stablyai/orca) que muestra los cambios loc
 - **Unversioned Files.** Los archivos que git aún no rastrea aparecen en su propia sección. Puedes marcarlos para commit o añadirlos a git.
 - **Commit, Commit and Push y Amend** desde el botón y su flecha. Push crea el upstream si no existe y nunca fuerza.
 - **Mensaje con IA (✨).** Genera el mensaje de commit a partir de la selección, con instrucciones editables (⚙).
+- **Historial de mensajes.** Vuelve a llenar la caja con uno de los 10 últimos mensajes de commit de la rama.
 - **Commits pendientes.** La sección *COMMITS* lista lo que está **Por subir** y **Por bajar**. Cada commit se despliega con sus archivos, y el diff de cada archivo se abre en una pestaña de Orca.
 - **Push seguro.** Antes de subir hace fetch. Si el remoto tiene commits que no tienes, no sube nada y te ofrece **Pull con rebase**, que pone tus commits encima sin commit de merge y conserva tus cambios sin commit.
 - **Fetch y Pull** (`--ff-only`) desde la barra de herramientas.
@@ -65,6 +66,7 @@ git clone https://github.com/jcozzarellij/worktree-git-orca.git C:\Proyectos\wor
 | Commit | Botón **Commit** o `Ctrl+Enter` en el mensaje |
 | Commit and Push / Amend | Flecha junto a **Commit** |
 | Generar el mensaje con IA | ✨ o `Ctrl+Alt+G` (una segunda pulsación cancela) |
+| Reusar un mensaje reciente | Botón de historial junto a ✨ |
 | Rollback | `Ctrl+Alt+Z` |
 | Mover a otra changelist | Arrastrar, o `Alt+Mayús+M` |
 | Editar changelist | `F2` |

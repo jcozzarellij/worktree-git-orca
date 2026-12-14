@@ -128,6 +128,9 @@ export type CommitResult =
 /** lastCommitMessage: the full message of HEAD, null before the first commit (Amend prefills it). */
 export type LastCommitMessageResult = Result<{ message: string | null }>
 
+/** recentCommitMessages: the branch's latest distinct messages, newest first, merges left out. */
+export type RecentCommitMessagesResult = Result<{ messages: string[] }>
+
 /** pull input: `rebase` replays the local commits on the remote ones (a diverged branch); otherwise fast-forward only. */
 export type PullInput = WorkspaceInput & { rebase?: boolean }
 

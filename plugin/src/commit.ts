@@ -7,7 +7,7 @@
 import { GitError, git, gitWithPaths, runGit } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
 import { BehindRemoteError, pushBranch } from './remote.ts'
-import type { CommitInput, CommitResult, LastCommitMessageResult } from './shared/protocol.ts'
+import type { CommitInput, CommitResult, LastCommitMessageResult, RecentCommitMessagesResult } from './shared/protocol.ts'
 import { updateReconciled } from './selection.ts'
 import { branchOf } from './status.ts'
 
@@ -84,4 +84,18 @@ export async function lastCommitMessageHandler(_input: unknown, ctx: HandlerCont
   const head = await runGit(top, ['rev-parse', '--verify', '-q', 'HEAD'], ctx.signal)
   if (head.code !== 0) return { ok: true, message: null }
   return { ok: true, message: (await git(top, ['log', '-1', '--format=%B', 'HEAD'], ctx.signal)).trim() }
+}
+
+/** How many messages the history offers, and how many commits are read to find them. */
+const RECENT_MESSAGES = 10
+const RECENT_SCAN = 100
+
+/** The branch's latest distinct commit messages, newest first, for the panel to refill the box with. */
+export async function recentCommitMessagesHandler(_input: unknown, ctx: HandlerContext): Promise<RecentCommitMessagesResult> {
+  const top = await ctx.repoTop()
+  const head = await runGit(top, ['rev-parse', '--verify', '-q', 'HEAD'], ctx.signal)
+  if (head.code !== 0) return { ok: true, messages: [] }
+  const log = await git(top, ['log', '--no-merges', '-z', '--format=%B', '-n', String(RECENT_SCAN), 'HEAD'], ctx.signal)
+  const messages = new Set(log.split('\0').map((m) => m.trim()).filter(Boolean))
+  return { ok: true, messages: [...messages].slice(0, RECENT_MESSAGES) }
 }

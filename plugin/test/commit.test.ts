@@ -273,3 +273,33 @@ test('lastCommitMessage in a repo without commits gives null', async () => {
 
   assert.deepEqual(await call(repo.dir, 'lastCommitMessage'), { ok: true, message: null })
 })
+
+test('recentCommitMessages gives full messages, newest first, without merges or repeats', async () => {
+  const repo = makeRepo()
+  repo.git('commit', '-q', '--allow-empty', '-m', 'feat: a', '-m', 'Cuerpo con detalle.')
+  repo.git('checkout', '-q', '-b', 'lado')
+  repo.commitAll('fix: repetido')
+  repo.git('checkout', '-q', 'main')
+  repo.git('merge', '-q', '--no-ff', '-m', 'Merge lado', 'lado')
+  repo.commitAll('fix: repetido')
+
+  const res = await call(repo.dir, 'recentCommitMessages')
+
+  assert.deepEqual(res, { ok: true, messages: ['fix: repetido', 'feat: a\n\nCuerpo con detalle.', 'initial'] })
+})
+
+test('recentCommitMessages stops at ten', async () => {
+  const repo = makeRepo()
+  for (let i = 1; i <= 11; i++) repo.commitAll(`chore: ${i}`)
+
+  const res = await call(repo.dir, 'recentCommitMessages')
+
+  assert.deepEqual(res.messages, [11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((i) => `chore: ${i}`))
+})
+
+test('recentCommitMessages in a repo without commits gives an empty list', async () => {
+  const repo = makeRepo()
+  repo.git('checkout', '-q', '--orphan', 'vacia')
+
+  assert.deepEqual(await call(repo.dir, 'recentCommitMessages'), { ok: true, messages: [] })
+})

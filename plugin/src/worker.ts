@@ -1,6 +1,6 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { changelistHandlers } from './changelist-handlers.ts'
-import { commitHandler, lastCommitMessageHandler } from './commit.ts'
+import { commitHandler, lastCommitMessageHandler, recentCommitMessagesHandler } from './commit.ts'
 import { openDiffHandler, openDifftoolHandler } from './diff.ts'
 import { openInEditorHandler } from './editor.ts'
 import { commitFilesHandler, openCommitDiffHandler, pendingCommitsHandler } from './pending.ts'
@@ -21,6 +21,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     setChecked: setCheckedHandler,
     commit: commitHandler,
     lastCommitMessage: lastCommitMessageHandler,
+    recentCommitMessages: recentCommitMessagesHandler,
     ...fileActionHandlers,
     openInEditor: openInEditorHandler,
     fetch: fetchHandler,

@@ -1,6 +1,6 @@
 // Commit zone of the panel: the message box, the Commit button and its arrow
 // menu (Commit and Push…, Amend: prefilled with the last commit's message,
-// src/shared/amend.ts), and the AI commit message (✨ / Ctrl+Alt+G). The worker commits the saved commit
+// src/shared/amend.ts), the message history (recent commit messages refill the box), and the AI commit message (✨ / Ctrl+Alt+G). The worker commits the saved commit
 // selection; this module only sends the message and reports the result.
 //
 // The box holds the draft of the workspace shown (src/shared/drafts.ts):
@@ -8,7 +8,7 @@
 // in the draft of the workspace it was asked for, shown or not.
 import type {
   BranchStatus, CommitInput, CommitResult, GenerateMessageInput, GenerateMessageResult, LastCommitMessageResult,
-  RemoteResult, StatusSnapshot
+  RecentCommitMessagesResult, RemoteResult, StatusSnapshot
 } from '../src/shared/protocol.ts'
 import { amendOff, amendOn, type AmendDraft } from '../src/shared/amend.ts'
 import { draftOf, parseDrafts, withDraft, type Draft, type Drafts } from '../src/shared/drafts.ts'
@@ -50,7 +50,8 @@ export function commitZone(deps: CommitZoneDeps) {
     msg: $<HTMLTextAreaElement>('msg'),
     commit: $<HTMLButtonElement>('btn-commit'),
     more: $<HTMLButtonElement>('btn-more'),
-    spark: $<HTMLButtonElement>('spark')
+    spark: $<HTMLButtonElement>('spark'),
+    history: $<HTMLButtonElement>('history')
   }
   let drafts = loadDrafts()
   /** Workspace whose draft is in the box ('' before the first status). */
@@ -126,6 +127,7 @@ export function commitZone(deps: CommitZoneDeps) {
     els.spark.setAttribute('aria-busy', String(busy))
     els.msg.classList.toggle('gen', busy)
     els.msg.readOnly = busy
+    els.history.disabled = busy
   }
 
   // ── Amend ──
@@ -274,9 +276,32 @@ export function commitZone(deps: CommitZoneDeps) {
     }
   }
 
+  // ── Message history ──
+
+  /** Menu of the branch's recent commit messages; picking one refills the box (Ctrl+Z undoes it). */
+  async function openHistory(): Promise<void> {
+    const key = shown
+    let res: RecentCommitMessagesResult
+    try {
+      res = await deps.request<RecentCommitMessagesResult>('recentCommitMessages', target(key))
+    } catch (err) {
+      deps.toast(failureText(err), 'err')
+      return
+    }
+    // The answer may come after a workspace switch or a ✨ started meanwhile.
+    if (key !== shown || generating.has(key)) return
+    if (!res.ok) return deps.toast(failureMessage(res), 'err')
+    if (!res.messages.length) return deps.toast('Todavía no hay commits en esta rama.')
+    openMenuAt(els.history.getBoundingClientRect(), res.messages.map((message) => ({
+      label: message.split('\n', 1)[0],
+      run: () => { if (key === shown && !generating.has(key)) replaceMessage(message) }
+    })), { onClose: () => els.history.focus() })
+  }
+
   // ── Wiring ──
 
   els.spark.addEventListener('click', () => void generateMessage())
+  els.history.addEventListener('click', () => void openHistory())
   document.addEventListener(
     'keydown',
     (e) => {

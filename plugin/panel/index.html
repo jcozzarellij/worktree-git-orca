@@ -171,7 +171,7 @@ svg { display: block; flex: none; }
 .cb.mixed::after { content: ""; position: absolute; left: 2.5px; right: 2.5px; top: 5.5px; height: 1.6px; background: var(--orca-primary-foreground, #111); }
 
 /* Commit zone, integrated (#14): no surface of its own, a message box like
-   Orca's Source Control "Mensaje", ✨ and ⚙ inside it, one Commit button whose
+   Orca's Source Control "Mensaje", ✨, history and ⚙ inside it, one Commit button whose
    arrow opens Commit and Push… and Amend. */
 .commit { border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); padding: 8px 8px 10px; display: flex; flex-direction: column; gap: 6px; flex: none; }
 .msgwrap { position: relative; display: flex; background: color-mix(in srgb, var(--fg) 4%, transparent);
@@ -179,7 +179,7 @@ svg { display: block; flex: none; }
   transition: border-color var(--fast) ease, box-shadow var(--fast) ease; }
 .msgwrap:hover { border-color: color-mix(in srgb, var(--fg) 22%, transparent); }
 .msgwrap:focus-within { border-color: var(--orca-ring, #86a8f5); box-shadow: 0 0 0 2px color-mix(in srgb, var(--orca-ring, #86a8f5) 22%, transparent); }
-textarea.msg { flex: 1; min-width: 0; min-height: 60px; max-height: 40vh; resize: vertical; border: 0; background: none; outline: none;
+textarea.msg { flex: 1; min-width: 0; min-height: 86px; max-height: 40vh; resize: vertical; border: 0; background: none; outline: none;
   color: var(--fg); padding: 7px 34px 7px 9px; font: 13px/1.45 var(--orca-font-sans, system-ui, sans-serif);
   scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 25%, transparent) transparent; }
 textarea.msg::placeholder { color: var(--muted); }
@@ -188,6 +188,7 @@ textarea.msg.gen { color: var(--muted); }
 .msg-btn { width: 24px; height: 24px; border: 0; border-radius: 6px; cursor: pointer; display: grid; place-items: center;
   background: none; color: var(--muted); transition: background-color var(--fast) ease, color var(--fast) ease; }
 .msg-btn:hover { background: var(--hover); color: var(--fg); }
+.msg-btn:disabled { opacity: .4; cursor: not-allowed; }
 #spark { color: color-mix(in srgb, var(--ai) 75%, var(--muted)); }
 #spark:hover { color: var(--ai); background: color-mix(in srgb, var(--ai) 14%, transparent); }
 #spark.busy { color: var(--ai); }
@@ -327,6 +328,7 @@ dialog.cfg form { height: 100%; display: flex; flex-direction: column; }
         title="Ctrl+Enter: Commit · Ctrl+Alt+G: generar con IA"></textarea>
       <div class="msg-actions">
         <button class="msg-btn" id="spark" title="Generar mensaje con IA (Ctrl+Alt+G)" data-icon="sparkles" data-size="14"></button>
+        <button class="msg-btn" id="history" title="Historial de mensajes de commit" aria-haspopup="menu" data-icon="history" data-size="14"></button>
         <button class="msg-btn" id="gear" title="Instrucciones de commit" data-icon="settings-2" data-size="14"></button>
       </div>
     </div>

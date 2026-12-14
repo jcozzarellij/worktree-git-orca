@@ -49,6 +49,7 @@ Run in Orca on a throwaway repo (commits and pushes are real). Items marked ⏳ 
 
 ## AI message and settings (#10, #11)
 - [ ] ✨ and Ctrl+Alt+G generate with the hint, show "Generando…", cancel on a second press; Ctrl+Z restores the hint.
+- [ ] History button: menu of up to 10 recent messages (first line each, long ones cut with …) fully inside a narrow panel; picking one fills the whole message and Ctrl+Z restores the box; disabled while generating.
 - [ ] Each workspace keeps its own draft; a result lands only in the workspace that asked.
 - [ ] ⚙: language, model, effort and template apply; Restaurar por defecto; `.orca/commit-instructions.md` wins.
 - [ ] ⏳ ⚙ settings survive an Orca restart.
