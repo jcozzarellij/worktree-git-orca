@@ -145,6 +145,8 @@ svg { display: block; flex: none; }
 .mi .ml { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .mi .md { color: var(--orca-primary, #86a8f5); font-size: 11px; }
 .mi .mk { color: var(--muted); font-size: 12px; padding-left: 16px; display: flex; align-items: center; }
+/* A long menu scrolls in a short panel; one with submenus cannot, it would clip them. */
+.menu:not(:has(.sub)) { max-height: calc(100vh - 8px); overflow-y: auto; }
 .menu.sub { display: none; }
 .mi.open > .menu.sub { display: block; }
 .msep { height: 1px; background: var(--line); margin: 4px 6px; }

@@ -4,7 +4,7 @@
 // every other index entry as it was.
 // `amend` rewrites the last commit (`--amend --only`); `push` pushes right
 // after a successful commit.
-import { GitError, git, gitWithPaths, runGit } from './git.ts'
+import { GitError, git, gitWithPaths, resolves } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
 import { BehindRemoteError, pushBranch } from './remote.ts'
 import type { CommitInput, CommitResult, LastCommitMessageResult, RecentCommitMessagesResult } from './shared/protocol.ts'
@@ -81,8 +81,7 @@ export async function commitHandler(input: Partial<CommitInput>, ctx: HandlerCon
 /** The last commit's full message, for the panel to prefill when Amend is checked. */
 export async function lastCommitMessageHandler(_input: unknown, ctx: HandlerContext): Promise<LastCommitMessageResult> {
   const top = await ctx.repoTop()
-  const head = await runGit(top, ['rev-parse', '--verify', '-q', 'HEAD'], ctx.signal)
-  if (head.code !== 0) return { ok: true, message: null }
+  if (!(await resolves(top, 'HEAD', ctx.signal))) return { ok: true, message: null }
   return { ok: true, message: (await git(top, ['log', '-1', '--format=%B', 'HEAD'], ctx.signal)).trim() }
 }
 
@@ -93,8 +92,7 @@ const RECENT_SCAN = 100
 /** The branch's latest distinct commit messages, newest first, for the panel to refill the box with. */
 export async function recentCommitMessagesHandler(_input: unknown, ctx: HandlerContext): Promise<RecentCommitMessagesResult> {
   const top = await ctx.repoTop()
-  const head = await runGit(top, ['rev-parse', '--verify', '-q', 'HEAD'], ctx.signal)
-  if (head.code !== 0) return { ok: true, messages: [] }
+  if (!(await resolves(top, 'HEAD', ctx.signal))) return { ok: true, messages: [] }
   const log = await git(top, ['log', '--no-merges', '-z', '--format=%B', '-n', String(RECENT_SCAN), 'HEAD'], ctx.signal)
   const messages = new Set(log.split('\0').map((m) => m.trim()).filter(Boolean))
   return { ok: true, messages: [...messages].slice(0, RECENT_MESSAGES) }

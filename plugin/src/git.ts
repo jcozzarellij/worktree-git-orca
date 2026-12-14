@@ -144,3 +144,8 @@ export async function difftoolConfigured(top: string, signal?: AbortSignal): Pro
   if (await get('diff.guitool')) return { gui: true }
   return null
 }
+
+/** The revision resolves (HEAD before the first commit, or an upstream whose branch is gone, do not). */
+export async function resolves(top: string, rev: string, signal?: AbortSignal): Promise<boolean> {
+  return (await runGit(top, ['rev-parse', '--verify', '-q', `${rev}^{commit}`], signal)).code === 0
+}

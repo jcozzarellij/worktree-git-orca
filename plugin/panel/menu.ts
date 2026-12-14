@@ -191,7 +191,9 @@ function move(menu: HTMLElement, step: 1 | -1): void {
   if (!items.length) return
   const hot = menu.querySelector<HTMLElement>(':scope > .mi.hot')
   const i = hot ? items.indexOf(hot) : step === 1 ? -1 : 0
-  setActive(menu, items[(i + step + items.length) % items.length])
+  const next = items[(i + step + items.length) % items.length]
+  setActive(menu, next)
+  next.scrollIntoView({ block: 'nearest' })
 }
 
 document.addEventListener('keydown', (e) => {

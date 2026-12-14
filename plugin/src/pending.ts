@@ -6,7 +6,7 @@
 // plugin's custom editor (editor/commit-diff.ts) draws it.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, posix } from 'node:path'
-import { git, runGit } from './git.ts'
+import { git, resolves } from './git.ts'
 import type { HandlerContext } from './handlers.ts'
 import { readBranch } from './remote.ts'
 import type {
@@ -36,11 +36,6 @@ export function parseLog(raw: string): CommitInfo[] {
 async function log(top: string, range: string[], signal?: AbortSignal): Promise<CommitInfo[]> {
   const out = await git(top, ['log', '-z', `--max-count=${PENDING_LIMIT}`, `--format=${LOG_FORMAT}`, ...range, '--'], signal)
   return parseLog(out)
-}
-
-/** The revision resolves (HEAD before the first commit, or an upstream whose branch is gone, do not). */
-async function resolves(top: string, rev: string, signal?: AbortSignal): Promise<boolean> {
-  return (await runGit(top, ['rev-parse', '--verify', '-q', `${rev}^{commit}`], signal)).code === 0
 }
 
 export async function pendingCommitsHandler(_input: unknown, ctx: HandlerContext): Promise<PendingCommitsResult> {

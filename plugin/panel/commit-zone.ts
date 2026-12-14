@@ -14,7 +14,7 @@ import { amendOff, amendOn, type AmendDraft } from '../src/shared/amend.ts'
 import { draftOf, parseDrafts, withDraft, type Draft, type Drafts } from '../src/shared/drafts.ts'
 import { failureMessage, failureText, plural, type PanelBridge } from './bridge.ts'
 import { isDialogOpen } from './dialog.ts'
-import { closeMenu, openMenuAt } from './menu.ts'
+import { closeMenu, isMenuOpen, openMenuAt } from './menu.ts'
 import type { Activity, WriteQueue } from './work.ts'
 
 export type CommitZoneDeps = PanelBridge & {
@@ -127,7 +127,7 @@ export function commitZone(deps: CommitZoneDeps) {
     els.spark.setAttribute('aria-busy', String(busy))
     els.msg.classList.toggle('gen', busy)
     els.msg.readOnly = busy
-    els.history.disabled = busy
+    els.history.disabled = busy || committing !== null
   }
 
   // ── Amend ──
@@ -281,6 +281,10 @@ export function commitZone(deps: CommitZoneDeps) {
   /** Menu of the branch's recent commit messages; picking one refills the box (Ctrl+Z undoes it). */
   async function openHistory(): Promise<void> {
     const key = shown
+    const focused = deps.wsInput().workspaceId
+    /** False once the box belongs to another workspace, or ✨ or a commit will overwrite it. */
+    const canRefill = () =>
+      key === shown && focused === deps.wsInput().workspaceId && !generating.has(key) && !deps.activity.committing()
     let res: RecentCommitMessagesResult
     try {
       res = await deps.request<RecentCommitMessagesResult>('recentCommitMessages', target(key))
@@ -288,13 +292,13 @@ export function commitZone(deps: CommitZoneDeps) {
       deps.toast(failureText(err), 'err')
       return
     }
-    // The answer may come after a workspace switch or a ✨ started meanwhile.
-    if (key !== shown || generating.has(key)) return
+    // A late answer must not cover a dialog or another menu opened meanwhile.
+    if (!canRefill() || isMenuOpen() || document.querySelector('dialog[open]')) return
     if (!res.ok) return deps.toast(failureMessage(res), 'err')
     if (!res.messages.length) return deps.toast('Todavía no hay commits en esta rama.')
     openMenuAt(els.history.getBoundingClientRect(), res.messages.map((message) => ({
       label: message.split('\n', 1)[0],
-      run: () => { if (key === shown && !generating.has(key)) replaceMessage(message) }
+      run: () => { if (canRefill()) replaceMessage(message) }
     })), { onClose: () => els.history.focus() })
   }
 
